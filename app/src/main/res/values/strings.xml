@@ -1,0 +1,89 @@
+<resources>
+    <string name="app_name">FeriHands</string>
+    <string name="accessibility_service_label">FeriHands Agent</string>
+    <string name="accessibility_service_description">Reads on-screen UI hierarchy and performs explicit gestures, taps, text entry, and global actions requested from the FeriHands console. Safety filters and a kill switch block sensitive actions.</string>
+    <string name="accessibility_service_summary">Accessibility eyes and hands controller for FeriHands</string>
+    <string name="notification_listener_label">Feri Notification Bridge</string>
+    <string name="quick_tile_label">Feri</string>
+    <string name="fgs_channel_name">Feri Active Tasks</string>
+    <string name="fgs_channel_desc">Shows live task progress and Pause / Resume / Kill controls while Feri operates other apps.</string>
+
+    <string name="console_subtitle">v0.1 · EYES + HANDS</string>
+    <string name="status_service_title">Accessibility Service</string>
+    <string name="status_service_active">ACTIVE</string>
+    <string name="status_service_inactive">OFF</string>
+    <string name="status_open_settings">Open Settings</string>
+    <string name="status_demo_mode_label">Demo Mode</string>
+    <string name="status_demo_mode_active_hint">Simulated device active (Settings, Messages, Clock)</string>
+    <string name="status_demo_mode_real_hint">Routing commands to live AccessibilityService</string>
+    <string name="status_current_package_prefix">PKG</string>
+    <string name="status_node_count_format">%1$d / 150 nodes</string>
+
+    <string name="kill_switch_on">KILL ACTIVE · ALL BLOCKED</string>
+    <string name="kill_switch_off">KILL SWITCH · ARMED</string>
+    <string name="kill_switch_hint_on">Every hand command immediately returns \"killed\".</string>
+    <string name="kill_switch_hint_off">Tap to override and halt all hand commands.</string>
+
+    <string name="section_controls">Commands</string>
+    <string name="btn_dump_screen">Dump Screen</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_home">Home</string>
+    <string name="btn_tap_text">Tap Text</string>
+    <string name="btn_tap_xy">Tap XY</string>
+    <string name="btn_swipe">Swipe</string>
+    <string name="btn_type">Type</string>
+    <string name="btn_open_app">Open App</string>
+
+    <string name="label_tap_text_input">Target label or view text</string>
+    <string name="label_type_input">Text to enter into focused field</string>
+    <string name="label_open_app_input">Package name (e.g. com.android.settings)</string>
+    <string name="label_x_input">X</string>
+    <string name="label_y_input">Y</string>
+    <string name="label_x2_input">X2</string>
+    <string name="label_y2_input">Y2</string>
+    <string name="label_ms_input">ms</string>
+    <string name="gestures_toggle_expand">XY Gestures</string>
+    <string name="gestures_toggle_collapse">Hide Gestures</string>
+
+    <string name="demo_apps_header">Demo Apps</string>
+    <string name="section_nodes">UI Snapshot</string>
+    <string name="nodes_empty_title">No snapshot captured</string>
+    <string name="nodes_empty_body">Tap \"Dump Screen\" to inspect up to 150 active window nodes.</string>
+    <string name="nodes_filter_placeholder">Filter text, viewId, class…</string>
+
+    <string name="section_log">Action Log</string>
+    <string name="log_empty_title">No commands recorded</string>
+    <string name="log_empty_body">Every snapshot and hand command will be timestamped here (last 50).</string>
+    <string name="btn_clear_log">Clear</string>
+
+    <string name="section_safety">Safety Guardrails</string>
+    <string name="safety_patterns_hint">Packages matching these substrings or exact names trigger a confirm dialog before tap/type.</string>
+    <string name="safety_add_pattern_label">Add package or keyword</string>
+    <string name="btn_add_pattern">Add</string>
+    <string name="btn_reset_patterns">Reset Defaults</string>
+    <string name="safety_password_note">Password fields are always refused with \"password_field\".</string>
+    <string name="safety_kill_note">Kill switch overrides every command and returns \"killed\".</string>
+
+    <string name="confirm_dialog_title">Confirm Sensitive Action</string>
+    <string name="confirm_dialog_body">You are about to run a hand action inside a protected package. Proceed only if intended.</string>
+    <string name="confirm_dialog_package">Package</string>
+    <string name="confirm_dialog_action">Action</string>
+    <string name="confirm_dialog_allow">Allow Once</string>
+    <string name="confirm_dialog_cancel">Cancel</string>
+
+    <string name="tab_console">Console</string>
+    <string name="tab_nodes">Nodes</string>
+    <string name="tab_log">Log</string>
+    <string name="tab_safety">Safety</string>
+
+    <string name="cd_service_status_icon">Accessibility service status</string>
+    <string name="cd_kill_switch_icon">Emergency kill switch</string>
+    <string name="cd_clear_log">Clear action log</string>
+    <string name="cd_remove_pattern">Remove protected pattern</string>
+    <string name="cd_dump_screen">Dump current screen nodes</string>
+    <string name="cd_back_button">Global Back action</string>
+    <string name="cd_home_button">Global Home action</string>
+    <string name="cd_demo_badge">Demo mode active</string>
+    <string name="cd_password_badge">Password field protected</string>
+    <string name="cd_sensitive_badge">Protected package</string>
+</resources>

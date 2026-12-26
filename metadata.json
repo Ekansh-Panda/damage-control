@@ -1,0 +1,6 @@
+{
+  "name": "FeriHands",
+  "description": "Accessibility eyes and hands console with an in-memory demo device and safety guardrails.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
