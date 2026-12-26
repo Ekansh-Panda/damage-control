@@ -42,10 +42,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
-private const val SCRAMBLE_GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789//_#*"
-
 /**
- * Igloo.inc-style monospace glyph scramble reveal whenever text changes.
+ * 60fps kinetic text reveal: smooth crossfade + micro vertical slide without layout thrashing.
  */
 @Composable
 fun ScrambleText(
@@ -56,42 +54,31 @@ fun ScrambleText(
     maxLines: Int = 1,
     overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    var displayed by remember { mutableStateOf(text) }
-
-    LaunchedEffect(text) {
-        if (text.isBlank()) {
-            displayed = text
-            return@LaunchedEffect
-        }
-        val steps = 8
-        for (s in 1..steps) {
-            val revealedCount = (text.length * s) / steps
-            displayed = buildString {
-                for (i in text.indices) {
-                    val ch = text[i]
-                    when {
-                        i < revealedCount || ch == ' ' || ch == '\n' -> append(ch)
-                        else -> append(SCRAMBLE_GLYPHS[(i * 7 + s * 13 + text.length) % SCRAMBLE_GLYPHS.length])
-                    }
-                }
-            }
-            delay(22L)
-        }
-        displayed = text
-    }
-
-    Text(
-        text = displayed,
-        color = color,
-        style = style,
-        maxLines = maxLines,
-        overflow = overflow,
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            (fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 })
+                .togetherWith(
+                    fadeOut(tween(110, easing = FastOutSlowInEasing)) +
+                        slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 4 },
+                )
+        },
+        label = "kinetic_text",
         modifier = modifier,
-    )
+    ) { value ->
+        Text(
+            text = value,
+            color = color,
+            style = style,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+    }
 }
 
 /**
- * Vertical odometer rolling counter for round counts, latency, timers, and stats.
+ * Snappy odometer rolling counter for round counts, latency, timers, and stats.
  */
 @Composable
 fun RollingValueText(
@@ -104,13 +91,11 @@ fun RollingValueText(
         targetState = value,
         transitionSpec = {
             (slideInVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            ) { it } + fadeIn(tween(180)))
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 540f),
+            ) { it / 2 } + fadeIn(tween(140, easing = FastOutSlowInEasing)))
                 .togetherWith(
-                    slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
+                    slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 2 } +
+                        fadeOut(tween(100)),
                 )
         },
         label = "rolling_value",
@@ -121,37 +106,39 @@ fun RollingValueText(
 }
 
 /**
- * Staggered spring entrance + subtle scroll-linked 3D perspective tilt matching igloo.inc depth.
+ * GPU-composited staggered entrance + scroll-linked micro depth (deferred in graphicsLayer for 60fps).
  */
 @Composable
 fun Modifier.iglooCardMotion(
     index: Int = 0,
     scrollFraction: Float = 0f,
+): Modifier = iglooCardMotion(index = index, scrollFractionProvider = { scrollFraction })
+
+@Composable
+fun Modifier.iglooCardMotion(
+    index: Int = 0,
+    scrollFractionProvider: () -> Float,
 ): Modifier {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay((index * 55L).coerceAtMost(240L))
+        if (index > 0) {
+            delay((index * 32L).coerceAtMost(96L))
+        }
         visible = true
     }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "card_alpha",
     )
     val transY by animateFloatAsState(
-        targetValue = if (visible) 0f else 48f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
+        targetValue = if (visible) 0f else 24f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 460f),
         label = "card_ty",
     )
     val scale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.94f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow,
-        ),
+        targetValue = if (visible) 1f else 0.97f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 480f),
         label = "card_scale",
     )
 
@@ -160,14 +147,16 @@ fun Modifier.iglooCardMotion(
         this.translationY = transY
         this.scaleX = scale
         this.scaleY = scale
-        this.cameraDistance = 16f * density
-        // Subtle living 3D tilt reacting to scroll depth
-        this.rotationX = (scrollFraction - 0.15f).coerceIn(-0.4f, 0.85f) * 3.2f
+        val frac = scrollFractionProvider()
+        if (frac != 0f) {
+            this.cameraDistance = 18f * density
+            this.rotationX = (frac - 0.15f).coerceIn(-0.25f, 0.5f) * 2.0f
+        }
     }
 }
 
 /**
- * Multi-ring pulsing status halo radiating around the active Feri phase dot.
+ * Lightweight GPU-composited pulsing status halo radiating around the active Feri phase dot.
  */
 @Composable
 fun PulsingPhaseHalo(
@@ -181,7 +170,7 @@ fun PulsingPhaseHalo(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isActive) 1500 else 2800, easing = LinearEasing),
+            animation = tween(durationMillis = if (isActive) 1300 else 2400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "halo_progress",
@@ -192,10 +181,10 @@ fun PulsingPhaseHalo(
             modifier = Modifier
                 .size(size)
                 .graphicsLayer {
-                    val s = 0.45f + pulse * 0.75f
+                    val s = 0.48f + pulse * 0.65f
                     scaleX = s
                     scaleY = s
-                    alpha = (1f - pulse) * 0.65f
+                    alpha = (1f - pulse) * 0.55f
                 }
                 .clip(CircleShape)
                 .background(color),
@@ -210,7 +199,7 @@ fun PulsingPhaseHalo(
 }
 
 /**
- * Flowing liquid glacial shimmer progress bar (for milestones & active task progress).
+ * Smooth GPU-composited progress bar (no per-frame Brush allocation).
  */
 @Composable
 fun ShimmerProgressBar(
@@ -220,19 +209,24 @@ fun ShimmerProgressBar(
 ) {
     val clamped by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
         label = "progress_val",
     )
     val inf = rememberInfiniteTransition(label = "bar_shimmer")
     val shift by inf.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.5f,
+        initialValue = -0.35f,
+        targetValue = 1.25f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = LinearEasing),
+            animation = tween(durationMillis = 1600, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "bar_shift",
     )
+    val fillBrush = remember(accent) {
+        Brush.horizontalGradient(
+            colors = listOf(accent.copy(alpha = 0.78f), Color.White.copy(alpha = 0.90f), accent),
+        )
+    }
 
     Box(
         modifier = modifier
@@ -246,17 +240,18 @@ fun ShimmerProgressBar(
                 .fillMaxWidth(clamped)
                 .fillMaxHeight()
                 .clip(CircleShape)
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            accent.copy(alpha = 0.55f),
-                            Color.White.copy(alpha = 0.92f),
-                            accent.copy(alpha = 0.68f),
-                        ),
-                        startX = shift * 300f - 120f,
-                        endX = shift * 300f + 120f,
-                    ),
-                ),
-        )
+                .background(fillBrush),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.32f)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = shift * 320f
+                        alpha = 0.42f
+                    }
+                    .background(Color.White),
+            )
+        }
     }
 }

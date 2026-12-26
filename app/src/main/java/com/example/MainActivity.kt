@@ -56,8 +56,9 @@ class MainActivity : ComponentActivity() {
                             != PackageManager.PERMISSION_GRANTED
                         ) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            openDeveloperSettings()
                         }
-                        openDeveloperSettings()
                     },
                     onOpenBatterySettings = ::openBatteryOptimizationSettings,
                     onRequestMicPermission = {

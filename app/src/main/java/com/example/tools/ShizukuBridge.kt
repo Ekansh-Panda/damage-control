@@ -163,6 +163,7 @@ class ShizukuBridge(private val context: Context) {
         val activeReal = enabledFlag && binderAlive && granted
         val modeLabel = when {
             activeReal -> "SHIZUKU UID $uid"
+            binderAlive && granted -> "SHIZUKU READY (OFF)"
             binderAlive && !granted -> "SHIZUKU NEED PERM"
             enabledFlag && !installed -> "SIMULATED SHELL"
             installed -> "SHIZUKU STANDBY"
@@ -173,20 +174,40 @@ class ShizukuBridge(private val context: Context) {
             installed = installed,
             binderAlive = binderAlive,
             permissionGranted = granted,
-            running = activeReal || enabledFlag,
-            demoSimulated = enabledFlag && !activeReal,
+            running = activeReal,
+            demoSimulated = enabledFlag && !activeReal && !installed,
             uid = uid,
             version = version,
             modeLabel = modeLabel,
         )
     }
 
+    fun openShizukuApp(): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) ?: return false
+        return runCatching {
+            launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun requestPermission(): Boolean {
         val alive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
         if (!alive) {
-            _status.value = _status.value.copy(
-                lastCommandResult = "Shizuku service not running. Start it via Wireless Debugging first.",
-            )
+            val installed = runCatching {
+                context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, PackageManager.GET_META_DATA)
+                true
+            }.getOrDefault(false)
+            if (installed) {
+                openShizukuApp()
+                _status.value = _status.value.copy(
+                    lastCommandResult = "Opening Shizuku — start the service via Wireless Debugging, then return and tap GRANT PERM.",
+                )
+            } else {
+                _status.value = _status.value.copy(
+                    lastCommandResult = "Shizuku not installed. Install Shizuku from GitHub/Play Store and start via Wireless Debugging.",
+                )
+            }
             return false
         }
         val already = runCatching {
@@ -194,12 +215,16 @@ class ShizukuBridge(private val context: Context) {
         }.getOrDefault(false)
         if (already) {
             refresh(true)
+            _status.value = _status.value.copy(
+                lastCommandResult = "Shizuku connected (UID ${_status.value.uid}).",
+            )
             return true
         }
         val shouldShow = runCatching { Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)
         if (shouldShow) {
+            openShizukuApp()
             _status.value = _status.value.copy(
-                lastCommandResult = "Permission denied earlier — enable Feri inside the Shizuku app.",
+                lastCommandResult = "Permission previously denied — opening Shizuku so you can toggle FeriHands ON.",
             )
             return false
         }
