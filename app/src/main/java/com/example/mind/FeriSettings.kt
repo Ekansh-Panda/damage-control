@@ -100,6 +100,7 @@ class FeriSettingsStore(context: Context) {
         val cleaned = rawKey.trim()
         if (cleaned.isEmpty()) return
         vault.putSecret(providerId, cleaned)
+        settingsPrefs.edit().putBoolean(KEY_USE_DEMO_MODEL, false).apply()
         _state.value = loadSnapshot()
     }
 

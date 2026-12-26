@@ -176,23 +176,26 @@ class MultiProviderMindModel(
         return invoke(systemPrompt, userPrompt, allowImages = settingsStore.state.value.visionEnabled)
     }
 
-    suspend fun testConnection(): ConnectionTestResult = withContext(Dispatchers.IO) {
+    suspend fun testConnection(apiKeyOverride: String? = null): ConnectionTestResult = withContext(Dispatchers.IO) {
         val cfg = settingsStore.state.value
         val preset = ProviderCatalog.byId(cfg.providerId)
         val started = System.currentTimeMillis()
-        if (cfg.useDemoModel) {
+        val effectiveKey = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: settingsStore.readApiKeyInternal(preset.id)
+        if (cfg.useDemoModel && effectiveKey.isNullOrBlank() && preset.requiresKey) {
             return@withContext ConnectionTestResult(
                 ok = true,
                 providerLabel = "Demo (${preset.label})",
                 statusCode = 200,
-                latencyMs = 12L,
-                message = "Mock brain active. No API key required.",
+                latencyMs = 1L,
+                message = "Demo brain active. Paste an API key and tap SAVE KEY to connect live.",
             )
         }
         val res = invoke(
             systemPrompt = "Reply with JSON {\"ok\":true}.",
             userPrompt = "Ping",
             allowImages = false,
+            apiKeyOverride = effectiveKey,
         )
         val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1L)
         res.fold(
@@ -202,15 +205,18 @@ class MultiProviderMindModel(
                     providerLabel = preset.label,
                     statusCode = 200,
                     latencyMs = elapsed,
-                    message = "Connected to ${cfg.modelId} (${elapsed}ms)",
+                    message = "Connected to ${sanitizeModelId(preset, cfg.modelId)} (${elapsed}ms)",
                 )
             },
             onFailure = { err ->
-                val safe = settingsStore.redactSecret(err.message ?: "connection_failed")
+                val rawMsg = err.message ?: "connection_failed"
+                val statusCode = Regex("HTTP\\s+(\\d{3})").find(rawMsg)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val safe = settingsStore.redactSecret(rawMsg)
+                    .let { if (!effectiveKey.isNullOrBlank()) it.replace(effectiveKey, "[REDACTED]") else it }
                 ConnectionTestResult(
                     ok = false,
                     providerLabel = preset.label,
-                    statusCode = 0,
+                    statusCode = statusCode,
                     latencyMs = elapsed,
                     message = safe,
                 )
@@ -218,11 +224,17 @@ class MultiProviderMindModel(
         )
     }
 
+    private fun sanitizeModelId(preset: ModelProviderPreset, rawModelId: String): String {
+        val trimmed = rawModelId.trim().ifBlank { preset.defaultTextModel }
+        return if (preset.apiFormat == ApiFormat.GEMINI) trimmed.removePrefix("models/") else trimmed
+    }
+
     fun buildPayloadPreview(
         preset: ModelProviderPreset,
         modelId: String,
         systemPrompt: String,
         userText: String,
+        includeJsonResponseFormat: Boolean = true,
     ): String = when (preset.apiFormat) {
         ApiFormat.GEMINI -> JSONObject()
             .put(
@@ -252,7 +264,11 @@ class MultiProviderMindModel(
                     .put(JSONObject().put("role", "system").put("content", systemPrompt))
                     .put(JSONObject().put("role", "user").put("content", userText)),
             )
-            .put("response_format", JSONObject().put("type", "json_object"))
+            .apply {
+                if (includeJsonResponseFormat && preset.id != "local") {
+                    put("response_format", JSONObject().put("type", "json_object"))
+                }
+            }
             .toString()
 
         ApiFormat.ANTHROPIC -> JSONObject()
@@ -270,17 +286,28 @@ class MultiProviderMindModel(
         systemPrompt: String,
         userPrompt: String,
         allowImages: Boolean,
+        apiKeyOverride: String? = null,
+        includeJsonResponseFormat: Boolean = true,
     ): Result<String> = withContext(Dispatchers.IO) {
         val cfg = settingsStore.state.value
         val preset = ProviderCatalog.byId(cfg.providerId)
-        val baseUrl = cfg.baseUrl.ifBlank { preset.baseUrl }.trimEnd('/')
-        val modelId = cfg.modelId.ifBlank { preset.defaultTextModel }
-        val apiKey = settingsStore.readApiKeyInternal(preset.id)
+        val baseUrl = cfg.baseUrl.ifBlank { preset.baseUrl }.trim().trimEnd('/')
+        val modelId = sanitizeModelId(preset, cfg.modelId)
+        val apiKey = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
+            ?: settingsStore.readApiKeyInternal(preset.id)
         if (preset.requiresKey && apiKey.isNullOrBlank()) {
-            return@withContext Result.failure(IllegalStateException("missing_api_key"))
+            return@withContext Result.failure(
+                IllegalStateException("Missing API key for ${preset.label}. Paste key and tap SAVE KEY."),
+            )
         }
 
-        val payload = buildPayloadPreview(preset, modelId, systemPrompt, userPrompt)
+        val payload = buildPayloadPreview(
+            preset = preset,
+            modelId = modelId,
+            systemPrompt = systemPrompt,
+            userText = userPrompt,
+            includeJsonResponseFormat = includeJsonResponseFormat,
+        )
         if (!allowImages && !MindJsonParser.assertTextOnlyPayload(payload)) {
             return@withContext Result.failure(SecurityException("image_payload_blocked"))
         }
@@ -299,6 +326,7 @@ class MultiProviderMindModel(
                 readTimeout = 30_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
                 when (preset.apiFormat) {
                     ApiFormat.GEMINI -> if (!apiKey.isNullOrBlank()) setRequestProperty("x-goog-api-key", apiKey)
                     ApiFormat.OPENAI_COMPATIBLE -> if (!apiKey.isNullOrBlank()) setRequestProperty("Authorization", "Bearer $apiKey")
@@ -313,25 +341,79 @@ class MultiProviderMindModel(
             val raw = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
+                if (code == 400 &&
+                    includeJsonResponseFormat &&
+                    preset.apiFormat == ApiFormat.OPENAI_COMPATIBLE &&
+                    raw.contains("response_format", ignoreCase = true)
+                ) {
+                    conn.disconnect()
+                    conn = null
+                    return@withContext invoke(
+                        systemPrompt = systemPrompt,
+                        userPrompt = userPrompt,
+                        allowImages = allowImages,
+                        apiKeyOverride = apiKeyOverride,
+                        includeJsonResponseFormat = false,
+                    )
+                }
+                val detail = extractErrorMessage(raw)
+                val safeDetail = settingsStore.redactSecret(detail)
+                    .let { if (!apiKey.isNullOrBlank()) it.replace(apiKey, "[REDACTED]") else it }
                 return@withContext Result.failure(
-                    IllegalStateException(settingsStore.redactSecret("HTTP $code from ${preset.label}")),
+                    IllegalStateException("HTTP $code from ${preset.label}: $safeDetail"),
                 )
             }
             val parsedText = extractText(preset.apiFormat, raw)
             Result.success(parsedText)
         } catch (e: Exception) {
-            Result.failure(IllegalStateException(settingsStore.redactSecret(e.message ?: "provider_error")))
+            val safeMsg = settingsStore.redactSecret(e.message ?: "provider_error")
+                .let { if (!apiKey.isNullOrBlank()) it.replace(apiKey, "[REDACTED]") else it }
+            Result.failure(IllegalStateException(safeMsg))
         } finally {
             conn?.disconnect()
         }
     }
 
+    private fun extractErrorMessage(raw: String): String {
+        val cleaned = raw.trim()
+        if (cleaned.isEmpty()) return "Empty error response"
+        return runCatching {
+            val root = JSONObject(cleaned)
+            val errObj = root.optJSONObject("error")
+            errObj?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: root.optString("message").takeIf { it.isNotBlank() }
+                ?: cleaned.take(220)
+        }.getOrElse { cleaned.take(220) }
+    }
+
     private fun extractText(format: ApiFormat, raw: String): String {
         val root = JSONObject(raw)
         return when (format) {
-            ApiFormat.GEMINI -> root.getJSONArray("candidates")
-                .getJSONObject(0).getJSONObject("content")
-                .getJSONArray("parts").getJSONObject(0).getString("text")
+            ApiFormat.GEMINI -> {
+                val candidates = root.optJSONArray("candidates")
+                if (candidates == null || candidates.length() == 0) {
+                    val block = root.optJSONObject("promptFeedback")?.optString("blockReason").orEmpty()
+                    throw IllegalStateException(
+                        if (block.isNotBlank()) "Gemini blocked prompt: $block" else "Gemini returned no candidates",
+                    )
+                }
+                val parts = candidates.getJSONObject(0)
+                    .getJSONObject("content")
+                    .getJSONArray("parts")
+                var nonThoughtText: String? = null
+                var firstText: String? = null
+                for (i in 0 until parts.length()) {
+                    val part = parts.optJSONObject(i) ?: continue
+                    val txt = part.optString("text", "")
+                    if (txt.isBlank()) continue
+                    if (firstText == null) firstText = txt
+                    if (!part.optBoolean("thought", false)) {
+                        nonThoughtText = txt
+                    }
+                }
+                nonThoughtText ?: firstText
+                    ?: throw IllegalStateException("Gemini response contained no text parts")
+            }
             ApiFormat.OPENAI_COMPATIBLE -> root.getJSONArray("choices")
                 .getJSONObject(0).getJSONObject("message").getString("content")
             ApiFormat.ANTHROPIC -> root.getJSONArray("content")

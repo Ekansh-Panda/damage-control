@@ -78,10 +78,19 @@ fun IglooWebGLView(
         }
     }
 
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.onPause()
+            webViewRef?.destroy()
+            webViewRef = null
+        }
+    }
+
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
             WebView(ctx).apply {
+                setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                 setBackgroundColor(AndroidColor.parseColor("#0B0F16"))
                 settings.apply {
                     javaScriptEnabled = true

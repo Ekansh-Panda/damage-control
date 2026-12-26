@@ -190,13 +190,14 @@ fun GlacialSystemPanel(
             targetState = activeSubTab,
             transitionSpec = {
                 val forward = targetState.ordinal >= initialState.ordinal
-                (slideInHorizontally(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) { w ->
-                    if (forward) w / 4 else -w / 4
-                } + fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.96f))
+                val ease = androidx.compose.animation.core.FastOutSlowInEasing
+                (slideInHorizontally(tween(200, easing = ease)) { w ->
+                    if (forward) w / 10 else -w / 10
+                } + fadeIn(tween(180, easing = ease)) + scaleIn(tween(200, easing = ease), initialScale = 0.985f))
                     .togetherWith(
-                        slideOutHorizontally(tween(180)) { w ->
-                            if (forward) -w / 5 else w / 5
-                        } + fadeOut(tween(150)) + scaleOut(tween(160), targetScale = 0.97f),
+                        slideOutHorizontally(tween(140, easing = ease)) { w ->
+                            if (forward) -w / 12 else w / 12
+                        } + fadeOut(tween(120, easing = ease)) + scaleOut(tween(140, easing = ease), targetScale = 0.99f),
                     )
             },
             label = "sys_subtab_anim",
@@ -400,7 +401,7 @@ private fun MindSettingsSection(
                 label = "SAVE KEY",
                 onClick = {
                     if (apiKeyDraft.isNotBlank()) {
-                        onSaveApiKey(apiKeyDraft)
+                        onSaveApiKey(apiKeyDraft.trim())
                         apiKeyDraft = ""
                     }
                 },
@@ -417,7 +418,14 @@ private fun MindSettingsSection(
             )
             LiquidGlassButton(
                 label = "TEST",
-                onClick = onTestConnection,
+                onClick = {
+                    if (apiKeyDraft.isNotBlank()) {
+                        onSaveApiKey(apiKeyDraft.trim())
+                        apiKeyDraft = ""
+                    } else {
+                        onTestConnection()
+                    }
+                },
                 accent = HudPalette.ActingMint,
                 modifier = Modifier.weight(0.8f).testTag("settings_test_connection"),
             )
@@ -804,10 +812,15 @@ private fun BridgeSettingsSection(
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LiquidGlassButton(
-                        label = "GRANT PERM",
+                        label = when {
+                            shizukuStatus.binderAlive && shizukuStatus.permissionGranted -> "CONNECTED"
+                            shizukuStatus.binderAlive -> "GRANT PERM"
+                            shizukuStatus.installed -> "OPEN SHIZUKU"
+                            else -> "GET SHIZUKU"
+                        },
                         onClick = onRequestShizukuPermission,
-                        accent = accent,
-                        filled = true,
+                        accent = if (shizukuStatus.permissionGranted) HudPalette.ActingMint else accent,
+                        filled = !shizukuStatus.permissionGranted,
                         modifier = Modifier.weight(1f).testTag("shizuku_grant_btn"),
                     )
                     LiquidGlassButton(

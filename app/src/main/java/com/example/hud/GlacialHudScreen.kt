@@ -142,13 +142,11 @@ fun GlacialHudScreen(
     val targetAccent = HudPalette.accentFor(effectivePhase)
     val accent by animateColorAsState(
         targetValue = targetAccent,
-        animationSpec = tween(durationMillis = 480),
+        animationSpec = tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "hud_global_accent",
     )
-    val scrollFraction by remember {
-        derivedStateOf {
-            (scrollState.value / 560f).coerceIn(0f, 1f)
-        }
+    val scrollFractionProvider: () -> Float = remember(scrollState) {
+        { (scrollState.value / 560f).coerceIn(0f, 1f) }
     }
 
     val statusBarPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -174,7 +172,7 @@ fun GlacialHudScreen(
                 accent = accent,
                 amplitude = maxOf(agentState.waveformAmplitude, voiceState.micAmplitude),
                 chapterIndex = activeChapter.ordinal,
-                scrollFraction = scrollFraction,
+                scrollFraction = 0f,
                 liteMode = false,
                 dragDelta = dragDelta,
                 dragSeq = dragSeq,
@@ -255,13 +253,14 @@ fun GlacialHudScreen(
                 targetState = activeChapter,
                 transitionSpec = {
                     val forward = targetState.ordinal >= initialState.ordinal
-                    (slideInHorizontally(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)) { w ->
-                        if (forward) w / 4 else -w / 4
-                    } + fadeIn(tween(260)) + scaleIn(tween(260), initialScale = 0.95f))
+                    val ease = androidx.compose.animation.core.FastOutSlowInEasing
+                    (slideInHorizontally(tween(220, easing = ease)) { w ->
+                        if (forward) w / 10 else -w / 10
+                    } + fadeIn(tween(200, easing = ease)) + scaleIn(tween(220, easing = ease), initialScale = 0.98f))
                         .togetherWith(
-                            slideOutHorizontally(tween(200)) { w ->
-                                if (forward) -w / 5 else w / 5
-                            } + fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.96f),
+                            slideOutHorizontally(tween(160, easing = ease)) { w ->
+                                if (forward) -w / 12 else w / 12
+                            } + fadeOut(tween(140, easing = ease)) + scaleOut(tween(160, easing = ease), targetScale = 0.99f),
                         )
                 },
                 label = "hud_chapter_anim",
@@ -284,7 +283,7 @@ fun GlacialHudScreen(
                                 accent = accent,
                                 onQuickLaunch = { activeChapter = HudChapter.MISSION },
                                 onOpenSkills = { activeChapter = HudChapter.SKILLS },
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
 
                             Spacer(Modifier.height(14.dp))
@@ -305,7 +304,7 @@ fun GlacialHudScreen(
                                         onContinueHandover = viewModel::continueAfterHandover,
                                         onSaveAsSkill = viewModel::saveCurrentAsSkill,
                                         accent = accent,
-                                        modifier = Modifier.weight(1f).iglooCardMotion(1, scrollFraction),
+                                        modifier = Modifier.weight(1f).iglooCardMotion(1, scrollFractionProvider = scrollFractionProvider),
                                     )
                                     GlacialVitalsPanel(
                                         agentState = agentState,
@@ -316,7 +315,7 @@ fun GlacialHudScreen(
                                         onToggleLiteMode = { viewModel.setHudLiteMode(!settings.hudLiteMode) },
                                         onToggleDemoCycle = viewModel::toggleDemoStateCycle,
                                         accent = accent,
-                                        modifier = Modifier.weight(1f).iglooCardMotion(2, scrollFraction),
+                                        modifier = Modifier.weight(1f).iglooCardMotion(2, scrollFractionProvider = scrollFractionProvider),
                                     )
                                 }
                             } else {
@@ -329,7 +328,7 @@ fun GlacialHudScreen(
                                     onToggleLiteMode = { viewModel.setHudLiteMode(!settings.hudLiteMode) },
                                     onToggleDemoCycle = viewModel::toggleDemoStateCycle,
                                     accent = accent,
-                                    modifier = contentModifier.iglooCardMotion(1, scrollFraction),
+                                    modifier = contentModifier.iglooCardMotion(1, scrollFractionProvider = scrollFractionProvider),
                                 )
                             }
                         }
@@ -349,7 +348,7 @@ fun GlacialHudScreen(
                                 onContinueHandover = viewModel::continueAfterHandover,
                                 onSaveAsSkill = viewModel::saveCurrentAsSkill,
                                 accent = accent,
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }
 
@@ -360,7 +359,7 @@ fun GlacialHudScreen(
                                 onReplaySkill = viewModel::replaySkill,
                                 onDeleteSkill = viewModel::deleteSkill,
                                 accent = accent,
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }
 
@@ -374,7 +373,7 @@ fun GlacialHudScreen(
                                 onReplyNotification = viewModel::replyToNotification,
                                 onOpenNotificationSettings = onOpenNotificationListenerSettings,
                                 accent = accent,
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }
 
@@ -384,7 +383,7 @@ fun GlacialHudScreen(
                                 ttsLogs = voiceState.ttsLog,
                                 onClearLogs = viewModel::clearLogs,
                                 accent = accent,
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }
 
@@ -455,7 +454,7 @@ fun GlacialHudScreen(
                                 onAddPattern = viewModel::addSensitivePattern,
                                 onRemovePattern = viewModel::removeSensitivePattern,
                                 onResetPatterns = viewModel::resetSensitivePatterns,
-                                modifier = contentModifier.iglooCardMotion(0, scrollFraction),
+                                modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }
                     }

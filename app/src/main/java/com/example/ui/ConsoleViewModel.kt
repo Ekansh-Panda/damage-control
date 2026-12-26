@@ -321,7 +321,15 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun requestShizukuPermission() {
-        shizukuBridge.requestPermission()
+        val ok = shizukuBridge.requestPermission()
+        if (ok && shizukuBridge.status.value.permissionGranted) {
+            settingsStore.setShizukuEnabled(true)
+            shizukuBridge.refresh(true)
+        }
+    }
+
+    fun openShizukuApp() {
+        shizukuBridge.openShizukuApp()
     }
 
     fun runShizukuSelfTest() {
