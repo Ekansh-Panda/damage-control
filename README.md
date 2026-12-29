@@ -5,7 +5,7 @@ Native Android accessibility & Shizuku automation agent with a 60fps Liquid Glas
 ## Direct Install from GitHub
 
 1. Open the **[Latest Release](https://github.com/Ekansh-Panda/damage-control/releases/latest)** on your Android phone (Android 8.0+).
-2. Download **`FeriHands-debug.apk`** and install it.
+2. Under **Assets**, download **`FeriHands-debug.apk`** and install it. Do not download GitHub's **Source code (zip)**; that is not the app.
    - If Play Protect prompts, tap **More details → Install anyway**.
    - On Android 13+, open **Settings → Apps → FeriHands → ⋮ → Allow restricted settings** so Accessibility can be enabled.
 3. Open **FeriHands → SYSTEM → BRIDGE** and grant permissions:
