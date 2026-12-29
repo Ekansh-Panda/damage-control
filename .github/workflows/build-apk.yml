@@ -24,10 +24,7 @@ jobs:
           java-version: '21'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+        uses: android-actions/setup-android@v4.0.4
 
       - name: Generate CI debug keystore
         run: |
@@ -71,7 +68,7 @@ jobs:
             Direct installable Android APK built automatically from `main` (${{ github.sha }}).
 
             ### Quick Install
-            1. Download **FeriHands-debug.apk** below on your Android phone (Android 8.0+).
+            1. Under **Assets**, download **FeriHands-debug.apk** on your Android phone (Android 8.0+). Do not download GitHub's **Source code (zip)**.
             2. Allow unknown sources and install. On Android 13+, go to **App info → ⋮ → Allow restricted settings**.
             3. Open **FeriHands → SYSTEM → BRIDGE** to enable Accessibility, Overlay, Battery Exemption, and Shizuku.
             4. Open **SYSTEM → MIND** to add your API key (Gemini / OpenAI / Anthropic / OpenRouter / DeepSeek / Ollama), tap **SAVE KEY** and **TEST**.
