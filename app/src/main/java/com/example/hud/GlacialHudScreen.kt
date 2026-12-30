@@ -105,6 +105,7 @@ fun GlacialHudScreen(
     onOpenOverlaySettings: () -> Unit,
     onOpenDeveloperSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onManageNotificationPermission: () -> Unit,
     onRequestMicPermission: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -126,6 +127,7 @@ fun GlacialHudScreen(
     val routines by viewModel.routines.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val notificationListenerEnabled by viewModel.notificationListenerEnabled.collectAsStateWithLifecycle()
+    val notificationPermissionGranted by viewModel.notificationPermissionGranted.collectAsStateWithLifecycle()
     val canDrawOverlay by viewModel.canDrawOverlay.collectAsStateWithLifecycle()
     val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
     val virtualDisplayStatus by viewModel.virtualDisplayStatus.collectAsStateWithLifecycle()
@@ -456,6 +458,8 @@ fun GlacialHudScreen(
                                 onOpenOverlaySettings = onOpenOverlaySettings,
                                 onOpenDeveloperSettings = onOpenDeveloperSettings,
                                 onOpenBatterySettings = onOpenBatterySettings,
+                                notificationPermissionGranted = notificationPermissionGranted,
+                                onManageNotificationPermission = onManageNotificationPermission,
                                 onNewPatternInputChange = viewModel::setNewPatternInput,
                                 onAddPattern = viewModel::addSensitivePattern,
                                 onRemovePattern = viewModel::removeSensitivePattern,

@@ -71,6 +71,23 @@ class FeriMindSelfChecksTest {
     }
 
     @Test
+    fun liveTaskWithoutProviderKeyFailsInsteadOfFallingBackToDemoPlan() = runTest {
+        val settings = newSettings().apply {
+            setUseDemoModel(false)
+            clearApiKey()
+        }
+        val store = InMemoryMindStore()
+        val hands = HandsController(unusedReal, initialDemoMode = true)
+        val engine = FeriMindEngine(hands, store, settings, this, stepDelayMs = 0L)
+
+        engine.startTask("A live task without credentials")
+        advanceUntilIdle()
+
+        assertEquals(TaskStatus.FAILED, engine.agentState.value.taskStatus)
+        assertTrue("Missing credentials must fail before a model round is recorded", engine.transcript.value.isEmpty())
+    }
+
+    @Test
     fun check2_resumeAfterSimulatedProcessDeath() = runTest {
         val store = InMemoryMindStore()
         val settings = newSettings()

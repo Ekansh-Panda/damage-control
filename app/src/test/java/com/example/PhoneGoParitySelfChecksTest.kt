@@ -188,6 +188,25 @@ class PhoneGoParitySelfChecksTest {
         val battery = ShizukuCommandAllowlist.buildDevicePowerInfo()
         assertTrue(ShizukuCommandAllowlist.isAllowedArgv(battery))
 
+        val launch = ShizukuCommandAllowlist.buildStartOnDisplay(2, "com.android.settings/.Settings")
+        assertNotNull(launch)
+        assertTrue(ShizukuCommandAllowlist.isAllowedArgv(launch!!))
+
+        val displayTap = ShizukuCommandAllowlist.buildTapOnDisplay(3, 250f, 500f)
+        assertNotNull(displayTap)
+        assertTrue(ShizukuCommandAllowlist.isAllowedArgv(displayTap!!))
+
+        val forceStop = ShizukuCommandAllowlist.buildForceStop("com.example.app")
+        assertNotNull(forceStop)
+        assertTrue(ShizukuCommandAllowlist.isAllowedArgv(forceStop!!))
+
+        assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("input", "tap", "1", "2", "; id")))
+        assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("pm", "install", "package.apk")))
+        assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("am", "force-stop", "com.app;id")))
+        assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("dumpsys", "battery", "|", "id")))
+        assertNull(ShizukuCommandAllowlist.buildTap(Float.NaN, 10f))
+        assertNull(ShizukuCommandAllowlist.buildSwipe(0f, 0f, Float.POSITIVE_INFINITY, 1f, 500L))
+
         // Block dangerous binaries and shell wrappers
         assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("sh", "-c", "rm -rf /")))
         assertFalse(ShizukuCommandAllowlist.isAllowedArgv(arrayOf("su", "-c", "id")))

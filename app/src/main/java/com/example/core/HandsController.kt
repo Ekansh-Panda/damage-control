@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.update
 class HandsController(
     private val realDriver: HandsDriver,
     val demoDriver: DemoHandsDriver = DemoHandsDriver(),
-    initialDemoMode: Boolean = true,
+    initialDemoMode: Boolean = false,
 ) {
     private val _demoMode = MutableStateFlow(initialDemoMode)
     val demoMode: StateFlow<Boolean> = _demoMode.asStateFlow()

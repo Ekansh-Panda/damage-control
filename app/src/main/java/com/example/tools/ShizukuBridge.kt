@@ -16,7 +16,6 @@ data class ShizukuStatus(
     val binderAlive: Boolean = false,
     val permissionGranted: Boolean = false,
     val running: Boolean = false,
-    val demoSimulated: Boolean = false,
     val uid: Int = -1,
     val version: Int = -1,
     val modeLabel: String = "ACCESSIBILITY",
@@ -36,20 +35,19 @@ data class ShellResult(
  * Never invokes `sh -c`. Only vetted tokenized commands pass.
  */
 object ShizukuCommandAllowlist {
-    private val safeNumber = Regex("^\\d{1,5}(\\.\\d{1,2})?$")
     private val safeInt = Regex("^\\d{1,6}$")
     private val safePkg = Regex("^[a-zA-Z0-9._-]{2,120}$")
     private val safeComponent = Regex("^[a-zA-Z0-9._/\\$-]{3,180}$")
 
     fun buildTap(x: Float, y: Float): Array<String>? {
+        if (!x.isFinite() || !y.isFinite()) return null
         val sx = x.toInt().coerceIn(0, 10000).toString()
         val sy = y.toInt().coerceIn(0, 10000).toString()
-        return if (safeNumber.matches(sx) && safeNumber.matches(sy)) {
-            arrayOf("input", "tap", sx, sy)
-        } else null
+        return arrayOf("input", "tap", sx, sy)
     }
 
     fun buildSwipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Array<String>? {
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return null
         val s1 = x1.toInt().coerceIn(0, 10000).toString()
         val s2 = y1.toInt().coerceIn(0, 10000).toString()
         val s3 = x2.toInt().coerceIn(0, 10000).toString()
@@ -87,12 +85,10 @@ object ShizukuCommandAllowlist {
     }
 
     fun buildTapOnDisplay(displayId: Int, x: Float, y: Float): Array<String>? {
-        if (displayId !in 0..99) return null
+        if (displayId !in 0..99 || !x.isFinite() || !y.isFinite()) return null
         val sx = x.toInt().coerceIn(0, 10000).toString()
         val sy = y.toInt().coerceIn(0, 10000).toString()
-        return if (safeNumber.matches(sx) && safeNumber.matches(sy)) {
-            arrayOf("input", "-d", displayId.toString(), "tap", sx, sy)
-        } else null
+        return arrayOf("input", "-d", displayId.toString(), "tap", sx, sy)
     }
 
     fun buildSwipeOnDisplay(
@@ -103,7 +99,7 @@ object ShizukuCommandAllowlist {
         y2: Float,
         durationMs: Long,
     ): Array<String>? {
-        if (displayId !in 0..99) return null
+        if (displayId !in 0..99 || !x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return null
         val d = durationMs.coerceIn(50L, 5000L).toString()
         return arrayOf(
             "input", "-d", displayId.toString(), "swipe",
@@ -126,10 +122,44 @@ object ShizukuCommandAllowlist {
     }
 
     fun isAllowedArgv(argv: Array<String>): Boolean {
-        if (argv.isEmpty()) return false
-        val bin = argv[0]
-        if (bin == "sh" || bin == "su" || bin == "rm" || bin == "dd" || bin == "chmod") return false
-        return bin in setOf("input", "cmd", "pm", "am", "dumpsys")
+        fun intAt(index: Int, range: IntRange): Boolean =
+            argv.getOrNull(index)?.let {
+                safeInt.matches(it) && it.toIntOrNull()?.let(range::contains) == true
+            } == true
+
+        fun coordinates(from: Int, count: Int): Boolean =
+            (from until from + count).all { intAt(it, 0..10000) }
+
+        return when (argv.firstOrNull()) {
+            "input" -> when {
+                argv.size == 4 && argv[1] == "tap" -> coordinates(2, 2)
+                argv.size == 7 && argv[1] == "swipe" -> coordinates(2, 4) && intAt(6, 50..5000)
+                argv.size == 3 && argv[1] == "keyevent" -> intAt(2, 1..400)
+                argv.size == 6 && argv[1] == "-d" && intAt(2, 0..99) && argv[3] == "tap" ->
+                    coordinates(4, 2)
+                argv.size == 9 && argv[1] == "-d" && intAt(2, 0..99) && argv[3] == "swipe" ->
+                    coordinates(4, 4) && intAt(8, 50..5000)
+                argv.size == 5 && argv[1] == "-d" && intAt(2, 0..99) &&
+                    argv[3] == "keyevent" -> intAt(4, 1..400)
+                else -> false
+            }
+            "cmd" -> argv.contentEquals(arrayOf("cmd", "statusbar", "expand-notifications")) ||
+                argv.contentEquals(arrayOf("cmd", "statusbar", "collapse"))
+            "pm" -> argv.contentEquals(arrayOf("pm", "list", "packages", "-3"))
+            "dumpsys" -> argv.contentEquals(arrayOf("dumpsys", "activity", "top")) ||
+                argv.contentEquals(arrayOf("dumpsys", "battery"))
+            "am" -> when {
+                argv.size == 4 && argv[1] == "start" && argv[2] == "-n" ->
+                    safeComponent.matches(argv[3])
+                argv.size == 6 && argv[1] == "start" && argv[2] == "--display" &&
+                    intAt(3, 0..99) && argv[4] == "-n" -> safeComponent.matches(argv[5])
+                argv.size == 3 && argv[1] == "force-stop" -> safePkg.matches(argv[2])
+                argv.size == 5 && argv[1] == "display" && argv[2] == "move-stack" &&
+                    intAt(3, 1..999_999) -> intAt(4, 0..99)
+                else -> false
+            }
+            else -> false
+        }
     }
 }
 
@@ -143,15 +173,15 @@ class ShizukuBridge(private val context: Context) {
     private val _status = MutableStateFlow(ShizukuStatus())
     val status: StateFlow<ShizukuStatus> = _status.asStateFlow()
 
-    private var demoToggleEnabled = false
+    private var bridgeEnabled = false
     private var listenersRegistered = false
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        refresh(demoToggleEnabled)
+        refresh(bridgeEnabled)
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        refresh(demoToggleEnabled)
+        refresh(bridgeEnabled)
     }
 
     private val permissionResultListener =
@@ -162,7 +192,7 @@ class ShizukuBridge(private val context: Context) {
                     permissionGranted = granted,
                     lastCommandResult = if (granted) "Shizuku permission granted" else "Shizuku permission denied",
                 )
-                refresh(demoToggleEnabled)
+                refresh(bridgeEnabled)
             }
         }
 
@@ -174,7 +204,7 @@ class ShizukuBridge(private val context: Context) {
             Shizuku.addRequestPermissionResultListener(permissionResultListener)
             listenersRegistered = true
         }
-        refresh(demoToggleEnabled)
+        refresh(bridgeEnabled)
     }
 
     fun detachListeners() {
@@ -187,8 +217,8 @@ class ShizukuBridge(private val context: Context) {
         listenersRegistered = false
     }
 
-    fun refresh(enabledFlag: Boolean = demoToggleEnabled) {
-        demoToggleEnabled = enabledFlag
+    fun refresh(enabledFlag: Boolean = bridgeEnabled) {
+        bridgeEnabled = enabledFlag
         val installed = runCatching {
             context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, PackageManager.GET_META_DATA)
             true
@@ -209,7 +239,7 @@ class ShizukuBridge(private val context: Context) {
             activeReal -> "SHIZUKU UID $uid"
             binderAlive && granted -> "SHIZUKU READY (OFF)"
             binderAlive && !granted -> "SHIZUKU NEED PERM"
-            enabledFlag && !installed -> "SIMULATED SHELL"
+            !installed -> "SHIZUKU NOT INSTALLED"
             installed -> "SHIZUKU STANDBY"
             else -> "ACCESSIBILITY"
         }
@@ -219,7 +249,6 @@ class ShizukuBridge(private val context: Context) {
             binderAlive = binderAlive,
             permissionGranted = granted,
             running = activeReal,
-            demoSimulated = enabledFlag && !activeReal && !installed,
             uid = uid,
             version = version,
             modeLabel = modeLabel,
@@ -227,7 +256,11 @@ class ShizukuBridge(private val context: Context) {
     }
 
     fun openShizukuApp(): Boolean {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE) ?: return false
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
+            ?: android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                android.net.Uri.parse(SHIZUKU_DOWNLOAD_URL),
+            )
         return runCatching {
             launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(launchIntent)
@@ -248,8 +281,13 @@ class ShizukuBridge(private val context: Context) {
                     lastCommandResult = "Opening Shizuku — start the service via Wireless Debugging, then return and tap GRANT PERM.",
                 )
             } else {
+                val openedDownloadPage = openShizukuApp()
                 _status.value = _status.value.copy(
-                    lastCommandResult = "Shizuku not installed. Install Shizuku from GitHub/Play Store and start via Wireless Debugging.",
+                    lastCommandResult = if (openedDownloadPage) {
+                        "Install Shizuku, start it via Wireless Debugging, then return and grant FeriHands access."
+                    } else {
+                        "Shizuku is not installed and no browser is available to open its download page."
+                    },
                 )
             }
             return false
@@ -289,25 +327,22 @@ class ShizukuBridge(private val context: Context) {
                 )
             }
             val current = _status.value
-            if (!current.binderAlive || !current.permissionGranted) {
-                val simulated = "DEMO SHIZUKU OK: ${argv.joinToString(" ")}"
-                _status.value = current.copy(lastCommandResult = simulated)
+            if (!current.running) {
+                val reason = when {
+                    !current.binderAlive -> "shizuku_binder_not_ready"
+                    !current.permissionGranted -> "shizuku_permission_missing"
+                    else -> "shizuku_bridge_disabled"
+                }
+                _status.value = current.copy(lastCommandResult = reason)
                 return@withContext ShellResult(
-                    ok = current.demoSimulated,
-                    exitCode = if (current.demoSimulated) 0 else -2,
-                    stdout = if (current.demoSimulated) simulated else "",
-                    stderr = if (current.demoSimulated) "" else "shizuku_not_ready",
+                    ok = false,
+                    exitCode = -2,
+                    stdout = "",
+                    stderr = reason,
                 )
             }
             runCatching {
-                val method = Shizuku::class.java.getDeclaredMethod(
-                    "newProcess",
-                    Array<String>::class.java,
-                    Array<String>::class.java,
-                    String::class.java,
-                )
-                method.isAccessible = true
-                val proc = method.invoke(null, argv, null, null) as Process
+                val proc = Shizuku.newProcess(argv, null, null)
                 val outBuf = ByteArrayOutputStream()
                 val errBuf = ByteArrayOutputStream()
 
@@ -369,6 +404,7 @@ class ShizukuBridge(private val context: Context) {
 
     companion object {
         const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+        private const val SHIZUKU_DOWNLOAD_URL = "https://shizuku.rikka.app/download/"
         private const val SHIZUKU_REQ_CODE = 7104
         const val KEYCODE_BACK = 4
         const val KEYCODE_HOME = 3

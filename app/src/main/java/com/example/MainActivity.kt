@@ -32,11 +32,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val micLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
-            ) { granted ->
-                if (!granted) {
-                    viewModel.setUseDemoVoice(true)
-                }
-            }
+            ) { _ -> viewModel.refreshServiceStatus() }
 
             val notifPermLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
@@ -50,14 +46,15 @@ class MainActivity : ComponentActivity() {
                     onOpenAccessibilitySettings = ::openAccessibilitySettings,
                     onOpenNotificationListenerSettings = ::openNotificationListenerSettings,
                     onOpenOverlaySettings = ::openOverlayPermissionSettings,
-                    onOpenDeveloperSettings = {
+                    onOpenDeveloperSettings = ::openDeveloperSettings,
+                    onManageNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                             != PackageManager.PERMISSION_GRANTED
                         ) {
                             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            openDeveloperSettings()
+                            openAppNotificationSettings()
                         }
                     },
                     onOpenBatterySettings = ::openBatteryOptimizationSettings,
@@ -118,6 +115,26 @@ class MainActivity : ComponentActivity() {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
             )
+        }
+    }
+
+    private fun openAppNotificationSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName"),
+                    )
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
         }
     }
 
