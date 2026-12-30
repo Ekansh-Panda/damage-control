@@ -235,6 +235,8 @@ class MultiProviderMindModel(
         systemPrompt: String,
         userText: String,
         includeJsonResponseFormat: Boolean = true,
+        imageBase64: String? = null,
+        imageMimeType: String = "image/webp",
     ): String = when (preset.apiFormat) {
         ApiFormat.GEMINI -> JSONObject()
             .put(
@@ -246,7 +248,23 @@ class MultiProviderMindModel(
                 JSONArray().put(
                     JSONObject()
                         .put("role", "user")
-                        .put("parts", JSONArray().put(JSONObject().put("text", userText))),
+                        .put(
+                            "parts",
+                            JSONArray()
+                                .put(JSONObject().put("text", userText))
+                                .apply {
+                                    if (!imageBase64.isNullOrBlank()) {
+                                        put(
+                                            JSONObject().put(
+                                                "inlineData",
+                                                JSONObject()
+                                                    .put("mimeType", imageMimeType)
+                                                    .put("data", imageBase64),
+                                            ),
+                                        )
+                                    }
+                                },
+                        ),
                 ),
             )
             .put(
@@ -262,7 +280,25 @@ class MultiProviderMindModel(
                 "messages",
                 JSONArray()
                     .put(JSONObject().put("role", "system").put("content", systemPrompt))
-                    .put(JSONObject().put("role", "user").put("content", userText)),
+                    .put(
+                        JSONObject().put("role", "user").put(
+                            "content",
+                            if (imageBase64.isNullOrBlank()) {
+                                userText
+                            } else {
+                                JSONArray()
+                                    .put(JSONObject().put("type", "text").put("text", userText))
+                                    .put(
+                                        JSONObject()
+                                            .put("type", "image_url")
+                                            .put(
+                                                "image_url",
+                                                JSONObject().put("url", "data:$imageMimeType;base64,$imageBase64"),
+                                            ),
+                                    )
+                            },
+                        ),
+                    ),
             )
             .apply {
                 if (includeJsonResponseFormat && preset.id != "local") {
@@ -274,12 +310,71 @@ class MultiProviderMindModel(
         ApiFormat.ANTHROPIC -> JSONObject()
             .put("model", modelId)
             .put("max_tokens", 1024)
-            .put("system", systemPrompt)
+            .put(
+                "system",
+                JSONArray().put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put("text", systemPrompt)
+                        .put("cache_control", JSONObject().put("type", "ephemeral")),
+                ),
+            )
             .put(
                 "messages",
-                JSONArray().put(JSONObject().put("role", "user").put("content", userText)),
+                JSONArray().put(
+                    JSONObject().put("role", "user").put(
+                        "content",
+                        if (imageBase64.isNullOrBlank()) {
+                            userText
+                        } else {
+                            JSONArray()
+                                .put(
+                                    JSONObject().put("type", "image").put(
+                                        "source",
+                                        JSONObject()
+                                            .put("type", "base64")
+                                            .put("media_type", imageMimeType)
+                                            .put("data", imageBase64),
+                                    ),
+                                )
+                                .put(JSONObject().put("type", "text").put("text", userText))
+                        },
+                    ),
+                ),
             )
             .toString()
+    }
+
+    suspend fun nextRoundWithVision(
+        systemPrompt: String,
+        observationJson: String,
+        imageBase64: String?,
+        imageMimeType: String = "image/webp",
+        repairInstruction: String? = null,
+    ): Result<String> {
+        val userPrompt = buildString {
+            append("Observation:\n").append(observationJson).append("\n\n")
+            append(
+                "Actions: tap_text(label), tap_xy(x,y), swipe(x1,y1,x2,y2,ms), type(text), " +
+                    "back(), home(), open_app(package), long_click(label), scroll(direction), " +
+                    "open_notifications(), lock_screen(). " +
+                    "Optional facts: [[\"subject\",\"relation\",\"object\"]]. " +
+                    "Reply with EXACTLY one JSON object: " +
+                    "{\"think\":\"...\",\"action\":{\"name\":\"...\",\"args\":{}},\"note\":null," +
+                    "\"milestone_done\":null,\"finished\":false,\"answer\":null,\"sensitive\":false," +
+                    "\"needs_handover\":false,\"handover_reason\":null,\"facts\":[]}",
+            )
+            if (!repairInstruction.isNullOrBlank()) {
+                append("\nREPAIR: ").append(repairInstruction)
+            }
+        }
+        return invoke(
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
+            allowImages = settingsStore.state.value.visionEnabled && !imageBase64.isNullOrBlank(),
+            imageBase64 = if (settingsStore.state.value.visionEnabled) imageBase64 else null,
+            imageMimeType = imageMimeType,
+        )
     }
 
     private suspend fun invoke(
@@ -288,11 +383,15 @@ class MultiProviderMindModel(
         allowImages: Boolean,
         apiKeyOverride: String? = null,
         includeJsonResponseFormat: Boolean = true,
+        imageBase64: String? = null,
+        imageMimeType: String = "image/webp",
     ): Result<String> = withContext(Dispatchers.IO) {
         val cfg = settingsStore.state.value
         val preset = ProviderCatalog.byId(cfg.providerId)
         val baseUrl = cfg.baseUrl.ifBlank { preset.baseUrl }.trim().trimEnd('/')
-        val modelId = sanitizeModelId(preset, cfg.modelId)
+        val useVisionModel = allowImages && !imageBase64.isNullOrBlank()
+        val chosenModelRaw = if (useVisionModel) cfg.visionModelId else cfg.modelId
+        val modelId = sanitizeModelId(preset, chosenModelRaw)
         val apiKey = apiKeyOverride?.trim()?.takeIf { it.isNotEmpty() }
             ?: settingsStore.readApiKeyInternal(preset.id)
         if (preset.requiresKey && apiKey.isNullOrBlank()) {
@@ -307,6 +406,8 @@ class MultiProviderMindModel(
             systemPrompt = systemPrompt,
             userText = userPrompt,
             includeJsonResponseFormat = includeJsonResponseFormat,
+            imageBase64 = if (allowImages) imageBase64 else null,
+            imageMimeType = imageMimeType,
         )
         if (!allowImages && !MindJsonParser.assertTextOnlyPayload(payload)) {
             return@withContext Result.failure(SecurityException("image_payload_blocked"))

@@ -4,8 +4,11 @@ import com.example.core.HandCommand
 import com.example.core.HandResult
 import com.example.core.HandsController
 import com.example.core.SafetyPolicy
+import com.example.memory.PocketHippoRagStore
 import com.example.tools.AppRiskLevel
 import com.example.tools.RiskAndPacingStore
+import com.example.tools.SkillGraphEngine
+import com.example.tools.SkillStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -20,8 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * WP-02 FeriMind v0.2 long-task engine.
- * Reuses HandsController / HandsDriver / safety guards / KILL switch / action log unchanged.
+ * WP-02 FeriMind v0.2+ engine with P1 compressed DSL, P2 Pocket-HippoRAG memory,
+ * and P3 passive skill graph compilation.
  */
 class FeriMindEngine(
     private val handsController: HandsController,
@@ -35,6 +38,8 @@ class FeriMindEngine(
     private val onKillSilence: () -> Unit = {},
     private val onRoundHeartbeat: () -> Unit = {},
     private val riskAndPacingStore: RiskAndPacingStore? = null,
+    private val memoryStore: PocketHippoRagStore? = null,
+    private val skillGraphEngine: SkillGraphEngine? = null,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val _agentState = MutableStateFlow(AgentState())
@@ -361,6 +366,8 @@ class FeriMindEngine(
         val maxRounds = settings.maxRounds
         val maxDurationMs = settings.maxDurationMinutes * 60_000L
 
+        var previousSnap: com.example.core.ScreenSnapshot? = null
+        val executedSkillSteps = mutableListOf<SkillStep>()
         try {
             while (true) {
                 // Check KILL switch before every round.
@@ -401,6 +408,10 @@ class FeriMindEngine(
                 val nextRoundNum = cp.round + 1
                 val beforeSnap = handsController.activeDriver().snapshot()
                 val queuedMsgs = drainQueuedMessages()
+                val memoryHits = memoryStore?.retrievePromptBullets(
+                    "${cp.goal} ${beforeSnap.packageName}",
+                    limit = 4,
+                ).orEmpty()
                 val obsJson = MindJsonParser.buildCompactObservation(
                     goal = cp.goal,
                     milestones = cp.plan,
@@ -412,6 +423,9 @@ class FeriMindEngine(
                     historyTail = cp.historyTail,
                     runningSummary = cp.summary,
                     userMessages = queuedMsgs,
+                    memoryHits = memoryHits,
+                    previousSnapshot = previousSnap,
+                    useCompressedDsl = settings.compressedDslEnabled && !model.isMock,
                 )
 
                 _agentState.update {
@@ -457,6 +471,16 @@ class FeriMindEngine(
                 if (!decision.note.isNullOrBlank()) {
                     addNote(decision.note)
                 }
+                // Piggybacked zero-extra-token Pocket-HippoRAG KG triple extraction.
+                if (decision.facts.isNotEmpty()) {
+                    memoryStore?.remember(
+                        content = decision.note ?: "${cp.goal}: ${decision.facts.joinToString("; ") { "${it.first} ${it.second} ${it.third}" }}",
+                        source = "mind_round",
+                        packageName = beforeSnap.packageName,
+                        importance = 0.65f,
+                        triples = decision.facts,
+                    )
+                }
 
                 val updatedMilestones = if (!decision.milestoneDone.isNullOrBlank()) {
                     cp.plan.map { m ->
@@ -471,6 +495,19 @@ class FeriMindEngine(
 
                 if (decision.finished) {
                     val answer = decision.answer ?: "Done, Ekansh."
+                    if (executedSkillSteps.isNotEmpty()) {
+                        skillGraphEngine?.compileTraceToSkill(
+                            goal = cp.goal,
+                            targetPackage = beforeSnap.packageName,
+                            rawSteps = executedSkillSteps,
+                        )
+                    }
+                    memoryStore?.remember(
+                        content = "Goal completed: ${cp.goal} -> ${answer.take(90)}",
+                        source = "episodic",
+                        packageName = beforeSnap.packageName,
+                        importance = 0.7f,
+                    )
                     val entry = RoundTranscriptEntry(
                         round = nextRoundNum,
                         think = decision.think,
@@ -708,6 +745,24 @@ class FeriMindEngine(
 
                 val afterSnap = handsController.activeDriver().snapshot()
                 val diff = MindJsonParser.computeScreenDiff(beforeSnap, afterSnap)
+                val primaryArg = action.args["label"] ?: action.args["package"] ?: action.args["text"].orEmpty()
+                skillGraphEngine?.recordTransition(
+                    from = beforeSnap,
+                    actionName = action.name,
+                    arg = primaryArg,
+                    to = afterSnap,
+                    succeeded = execResult.isSuccess,
+                )
+                if (execResult.isSuccess) {
+                    executedSkillSteps.add(
+                        SkillStep(
+                            actionName = action.name,
+                            arg = primaryArg,
+                            expectedPackage = afterSnap.packageName,
+                        ),
+                    )
+                }
+                previousSnap = afterSnap
 
                 val entry = RoundTranscriptEntry(
                     round = nextRoundNum,

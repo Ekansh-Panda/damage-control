@@ -53,6 +53,7 @@ data class MindDecision(
     val sensitive: Boolean = false,
     val needsHandover: Boolean = false,
     val handoverReason: String? = null,
+    val facts: List<Triple<String, String, String>> = emptyList(),
 )
 
 data class RoundTranscriptEntry(
