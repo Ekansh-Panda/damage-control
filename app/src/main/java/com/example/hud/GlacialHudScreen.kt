@@ -128,6 +128,12 @@ fun GlacialHudScreen(
     val notificationListenerEnabled by viewModel.notificationListenerEnabled.collectAsStateWithLifecycle()
     val canDrawOverlay by viewModel.canDrawOverlay.collectAsStateWithLifecycle()
     val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val virtualDisplayStatus by viewModel.virtualDisplayStatus.collectAsStateWithLifecycle()
+    val wakeWordState by viewModel.wakeWordState.collectAsStateWithLifecycle()
+    val memoryCount by viewModel.memoryCount.collectAsStateWithLifecycle()
+    val tripleCount by viewModel.tripleCount.collectAsStateWithLifecycle()
+    val skillEdgeCount by viewModel.skillEdgeCount.collectAsStateWithLifecycle()
+    val exploreStatus by viewModel.exploreStatus.collectAsStateWithLifecycle()
     val wakeLockStatus by viewModel.wakeLockStatus.collectAsStateWithLifecycle()
     val riskRecords by viewModel.riskRecords.collectAsStateWithLifecycle()
     val pacingRecords by viewModel.pacingRecords.collectAsStateWithLifecycle()
@@ -454,6 +460,20 @@ fun GlacialHudScreen(
                                 onAddPattern = viewModel::addSensitivePattern,
                                 onRemovePattern = viewModel::removeSensitivePattern,
                                 onResetPatterns = viewModel::resetSensitivePatterns,
+                                virtualDisplayLabel = virtualDisplayStatus.label,
+                                wakeWordStatusNote = wakeWordState.statusNote,
+                                memoryCount = memoryCount,
+                                tripleCount = tripleCount,
+                                skillEdgeCount = skillEdgeCount,
+                                exploreStatus = exploreStatus,
+                                onCompressedDslChange = viewModel::setCompressedDslEnabled,
+                                onVirtualDisplayChange = viewModel::setVirtualDisplayEnabled,
+                                onWakeWordChange = { enabled ->
+                                    if (enabled) onRequestMicPermission()
+                                    viewModel.setWakeWordEnabled(enabled)
+                                },
+                                onExploreApp = { viewModel.exploreTargetApp() },
+                                onClearMemory = viewModel::clearMemory,
                                 modifier = contentModifier.iglooCardMotion(0, scrollFractionProvider = scrollFractionProvider),
                             )
                         }

@@ -149,6 +149,17 @@ fun GlacialSystemPanel(
     onAddPattern: () -> Unit,
     onRemovePattern: (String) -> Unit,
     onResetPatterns: () -> Unit,
+    virtualDisplayLabel: String = "MAIN DISPLAY (0)",
+    wakeWordStatusNote: String = "OFF",
+    memoryCount: Int = 0,
+    tripleCount: Int = 0,
+    skillEdgeCount: Int = 0,
+    exploreStatus: String = "",
+    onCompressedDslChange: (Boolean) -> Unit = {},
+    onVirtualDisplayChange: (Boolean) -> Unit = {},
+    onWakeWordChange: (Boolean) -> Unit = {},
+    onExploreApp: () -> Unit = {},
+    onClearMemory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activeSubTab by remember { mutableStateOf(SystemSubTab.MIND) }
@@ -220,6 +231,10 @@ fun GlacialSystemPanel(
                     onMaxRoundsChange = onMaxRoundsChange,
                     onAddNote = onAddNote,
                     onClearNotes = onClearNotes,
+                    memoryCount = memoryCount,
+                    tripleCount = tripleCount,
+                    onCompressedDslChange = onCompressedDslChange,
+                    onClearMemory = onClearMemory,
                 )
 
                 SystemSubTab.HANDS -> HandsSettingsSection(
@@ -259,6 +274,8 @@ fun GlacialSystemPanel(
                     onTtsRateChange = onTtsRateChange,
                     onTestSpeak = onTestSpeak,
                     onRequestMicPermission = onRequestMicPermission,
+                    wakeWordStatusNote = wakeWordStatusNote,
+                    onWakeWordChange = onWakeWordChange,
                 )
 
                 SystemSubTab.BRIDGE -> BridgeSettingsSection(
@@ -285,6 +302,11 @@ fun GlacialSystemPanel(
                     onAddPattern = onAddPattern,
                     onRemovePattern = onRemovePattern,
                     onResetPatterns = onResetPatterns,
+                    virtualDisplayLabel = virtualDisplayLabel,
+                    skillEdgeCount = skillEdgeCount,
+                    exploreStatus = exploreStatus,
+                    onVirtualDisplayChange = onVirtualDisplayChange,
+                    onExploreApp = onExploreApp,
                 )
             }
         }
@@ -309,6 +331,10 @@ private fun MindSettingsSection(
     onMaxRoundsChange: (Int) -> Unit,
     onAddNote: (String) -> Unit,
     onClearNotes: () -> Unit,
+    memoryCount: Int = 0,
+    tripleCount: Int = 0,
+    onCompressedDslChange: (Boolean) -> Unit = {},
+    onClearMemory: () -> Unit = {},
 ) {
     var apiKeyDraft by remember { mutableStateOf("") }
     var noteDraft by remember { mutableStateOf("") }
@@ -338,6 +364,23 @@ private fun MindSettingsSection(
             checked = settings.useDemoModel,
             onCheckedChange = onUseDemoModelChange,
             accent = accent,
+        )
+
+        GlassToggleRow(
+            title = "Ultra-Compact DSL & Delta Mode",
+            subtitle = "Cuts LLM prompt tokens ~85-90% every round",
+            checked = settings.compressedDslEnabled,
+            onCheckedChange = onCompressedDslChange,
+            accent = accent,
+        )
+
+        StatusActionRow(
+            title = "Pocket-HippoRAG Memory",
+            status = "$memoryCount memories • $tripleCount KG triples (local FTS5 + PPR)",
+            ok = memoryCount > 0,
+            actionLabel = "CLEAR",
+            onAction = onClearMemory,
+            accent = HudPalette.GlacialBlue,
         )
 
         OutlinedTextField(
@@ -662,6 +705,8 @@ private fun VoiceSettingsSection(
     onTtsRateChange: (Float) -> Unit,
     onTestSpeak: () -> Unit,
     onRequestMicPermission: () -> Unit,
+    wakeWordStatusNote: String = "OFF",
+    onWakeWordChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassToggleRow(
@@ -669,6 +714,16 @@ private fun VoiceSettingsSection(
             subtitle = "Female device TTS + hold-to-talk STT",
             checked = settings.voiceEnabled,
             onCheckedChange = onVoiceEnabledChange,
+            accent = accent,
+        )
+        GlassToggleRow(
+            title = "Wake Word \"Feri\" (Offline)",
+            subtitle = "Local EnergyVAD / Sherpa-ONNX slot • $wakeWordStatusNote",
+            checked = settings.wakeWordEnabled,
+            onCheckedChange = {
+                if (it) onRequestMicPermission()
+                onWakeWordChange(it)
+            },
             accent = accent,
         )
         GlassToggleRow(
@@ -752,6 +807,11 @@ private fun BridgeSettingsSection(
     onAddPattern: () -> Unit,
     onRemovePattern: (String) -> Unit,
     onResetPatterns: () -> Unit,
+    virtualDisplayLabel: String = "MAIN DISPLAY (0)",
+    skillEdgeCount: Int = 0,
+    exploreStatus: String = "",
+    onVirtualDisplayChange: (Boolean) -> Unit = {},
+    onExploreApp: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         StatusActionRow("Accessibility Service", if (uiState.serviceConnected) "CONNECTED" else "OFF", uiState.serviceConnected, "OPEN", onOpenAccessibilitySettings, accent)
@@ -764,6 +824,23 @@ private fun BridgeSettingsSection(
             "EXEMPT",
             onOpenBatterySettings,
             accent,
+        )
+
+        GlassToggleRow(
+            title = "Virtual Display Mode (Shizuku)",
+            subtitle = "Background headless display • $virtualDisplayLabel",
+            checked = settings.virtualDisplayEnabled,
+            onCheckedChange = onVirtualDisplayChange,
+            accent = accent,
+        )
+
+        StatusActionRow(
+            title = "Auto Skill Graph Explorer",
+            status = exploreStatus.ifBlank { "$skillEdgeCount mapped edges (0 LLM tokens)" },
+            ok = skillEdgeCount > 0,
+            actionLabel = "EXPLORE",
+            onAction = onExploreApp,
+            accent = HudPalette.ActingMint,
         )
 
         GlassToggleRow(

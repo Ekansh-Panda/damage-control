@@ -75,8 +75,32 @@ class FeriAccessibilityService : AccessibilityService() {
     fun captureSnapshot(): ScreenSnapshot {
         val root = rootInActiveWindow
             ?: return ScreenSnapshot.empty(packageName = _lastPackageName.value)
-        val pkg = root.packageName?.toString()?.ifBlank { _lastPackageName.value }
-            ?: _lastPackageName.value
+        return captureRootSnapshot(root, fallbackPkg = _lastPackageName.value)
+    }
+
+    /**
+     * Multi-display snapshot capture for P4 Virtual Display (Android 11+ windowsOnAllDisplays).
+     * Falls back cleanly to the default active window on older APIs or when displayId == 0.
+     */
+    fun captureSnapshotForDisplay(displayId: Int): ScreenSnapshot {
+        if (displayId == android.view.Display.DEFAULT_DISPLAY ||
+            android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R
+        ) {
+            return captureSnapshot()
+        }
+        return runCatching {
+            val allDisplays = windowsOnAllDisplays
+            val displayWindows = allDisplays.get(displayId) ?: return@runCatching ScreenSnapshot.empty()
+            val targetRoot = displayWindows
+                .sortedByDescending { it.layer }
+                .firstNotNullOfOrNull { it.root }
+                ?: return@runCatching ScreenSnapshot.empty()
+            captureRootSnapshot(targetRoot, fallbackPkg = "")
+        }.getOrElse { ScreenSnapshot.empty() }
+    }
+
+    private fun captureRootSnapshot(root: AccessibilityNodeInfo, fallbackPkg: String): ScreenSnapshot {
+        val pkg = root.packageName?.toString()?.ifBlank { fallbackPkg } ?: fallbackPkg
 
         val collected = mutableListOf<UiNode>()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -126,6 +150,45 @@ class FeriAccessibilityService : AccessibilityService() {
             truncated = truncated,
             capturedAtMs = System.currentTimeMillis(),
         )
+    }
+
+    /**
+     * Silent screenshot capture via AccessibilityService.takeScreenshot() (Android 11+).
+     * Zero MediaProjection dialogs. Returns a mutable software Bitmap copy ready for OCR/WebP.
+     */
+    suspend fun captureScreenshotBitmap(
+        displayId: Int = android.view.Display.DEFAULT_DISPLAY,
+    ): android.graphics.Bitmap? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return null
+        return withTimeoutOrNull(4_000L) {
+            suspendCancellableCoroutine { cont ->
+                runCatching {
+                    takeScreenshot(
+                        displayId,
+                        mainExecutor,
+                        object : TakeScreenshotCallback {
+                            override fun onSuccess(result: ScreenshotResult) {
+                                val bmp = runCatching {
+                                    val buffer = result.hardwareBuffer
+                                    val hwBmp = android.graphics.Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                    val swBmp = hwBmp?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                    hwBmp?.recycle()
+                                    buffer.close()
+                                    swBmp
+                                }.getOrNull()
+                                if (cont.isActive) cont.resume(bmp)
+                            }
+
+                            override fun onFailure(errorCode: Int) {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        },
+                    )
+                }.onFailure {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
     }
 
     fun currentPackageName(): String {
