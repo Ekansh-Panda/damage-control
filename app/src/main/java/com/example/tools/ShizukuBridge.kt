@@ -81,6 +81,50 @@ object ShizukuCommandAllowlist {
 
     fun buildDevicePowerInfo(): Array<String> = arrayOf("dumpsys", "battery")
 
+    fun buildStartOnDisplay(displayId: Int, component: String): Array<String>? {
+        if (displayId !in 0..99 || !safeComponent.matches(component)) return null
+        return arrayOf("am", "start", "--display", displayId.toString(), "-n", component)
+    }
+
+    fun buildTapOnDisplay(displayId: Int, x: Float, y: Float): Array<String>? {
+        if (displayId !in 0..99) return null
+        val sx = x.toInt().coerceIn(0, 10000).toString()
+        val sy = y.toInt().coerceIn(0, 10000).toString()
+        return if (safeNumber.matches(sx) && safeNumber.matches(sy)) {
+            arrayOf("input", "-d", displayId.toString(), "tap", sx, sy)
+        } else null
+    }
+
+    fun buildSwipeOnDisplay(
+        displayId: Int,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        durationMs: Long,
+    ): Array<String>? {
+        if (displayId !in 0..99) return null
+        val d = durationMs.coerceIn(50L, 5000L).toString()
+        return arrayOf(
+            "input", "-d", displayId.toString(), "swipe",
+            x1.toInt().coerceIn(0, 10000).toString(),
+            y1.toInt().coerceIn(0, 10000).toString(),
+            x2.toInt().coerceIn(0, 10000).toString(),
+            y2.toInt().coerceIn(0, 10000).toString(),
+            d,
+        )
+    }
+
+    fun buildKeyEventOnDisplay(displayId: Int, keyCode: Int): Array<String>? {
+        if (displayId !in 0..99 || keyCode !in 1..400) return null
+        return arrayOf("input", "-d", displayId.toString(), "keyevent", keyCode.toString())
+    }
+
+    fun buildMoveTaskToDisplay(taskId: Int, displayId: Int): Array<String>? {
+        if (taskId !in 1..999_999 || displayId !in 0..99) return null
+        return arrayOf("am", "display", "move-stack", taskId.toString(), displayId.toString())
+    }
+
     fun isAllowedArgv(argv: Array<String>): Boolean {
         if (argv.isEmpty()) return false
         val bin = argv[0]

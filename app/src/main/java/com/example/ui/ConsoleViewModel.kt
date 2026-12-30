@@ -37,14 +37,21 @@ import com.example.tools.OsIntentTools
 import com.example.tools.RiskAndPacingStore
 import com.example.tools.RoutineScheduler
 import com.example.tools.RoutineStore
+import com.example.memory.PocketHippoRagStore
 import com.example.tools.ShizukuBridge
 import com.example.tools.ShizukuStatus
+import com.example.tools.SkillGraphEngine
 import com.example.tools.SkillMapStore
 import com.example.tools.SkillStep
 import com.example.tools.TaskWakeLockManager
+import com.example.tools.VirtualDisplayController
+import com.example.tools.VirtualDisplayStatus
 import com.example.tools.WakeLockStatus
+import com.example.vision.FeriVisionEngine
 import com.example.voice.FeriVoiceEngine
+import com.example.voice.FeriWakeWordEngine
 import com.example.voice.VoiceState
+import com.example.voice.WakeWordState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,7 +88,14 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
     private val realDriver = RealHandsDriver(application.applicationContext)
     private val osIntentTools = OsIntentTools(application.applicationContext)
     private val shizukuBridge = ShizukuBridge(application.applicationContext)
+    private val virtualDisplayController = VirtualDisplayController(application.applicationContext, shizukuBridge)
+    private val visionEngine = FeriVisionEngine()
+    private val memoryStore = PocketHippoRagStore(
+        context = application.applicationContext,
+        secretRedactor = { settingsStore.redactSecret(PocketHippoRagStore.defaultSecretRedact(it)) },
+    )
     private val skillStore = SkillMapStore(application.applicationContext)
+    private val skillGraphEngine = SkillGraphEngine(application.applicationContext, skillStore)
     private val routineStore = RoutineStore(application.applicationContext)
     private val riskAndPacingStore = RiskAndPacingStore(application.applicationContext)
     private val wakeLockManager = TaskWakeLockManager(application.applicationContext, viewModelScope)
@@ -107,6 +121,19 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         },
     )
 
+    val wakeWordEngine: FeriWakeWordEngine = FeriWakeWordEngine(
+        context = application.applicationContext,
+        scope = viewModelScope,
+        onWakeDetected = {
+            viewModelScope.launch {
+                voiceEngine.speak("Yes, Ekansh?")
+                voiceEngine.startHoldToTalk(skipArmDelay = true)
+            }
+        },
+        isTtsSpeakingProvider = { voiceEngine.state.value.isSpeaking },
+        isHoldTalkActiveProvider = { voiceEngine.state.value.isListening },
+    )
+
     private val multiProviderModel = MultiProviderMindModel(settingsStore)
 
     val mindEngine: FeriMindEngine = FeriMindEngine(
@@ -116,12 +143,19 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         scope = viewModelScope,
         liveModelProvider = { multiProviderModel },
         onSpeak = { phrase -> voiceEngine.speak(phrase) },
-        onKillSilence = { voiceEngine.stopImmediately("stop_kill") },
+        onKillSilence = {
+            voiceEngine.stopImmediately("stop_kill")
+            wakeWordEngine.stopOnKill()
+            virtualDisplayController.release()
+        },
         onRoundHeartbeat = {
             wakeLockManager.pulseRenew()
             refreshRiskAndPacing()
+            refreshV1Telemetry()
         },
         riskAndPacingStore = riskAndPacingStore,
+        memoryStore = memoryStore,
+        skillGraphEngine = skillGraphEngine,
     )
 
     private val _selectedTab = MutableStateFlow(ConsoleTab.CONSOLE)
@@ -178,7 +212,21 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
     val notificationListenerEnabled: StateFlow<Boolean> = _notificationListenerEnabled.asStateFlow()
     val canDrawOverlay: StateFlow<Boolean> = _canDrawOverlay.asStateFlow()
     val shizukuStatus: StateFlow<ShizukuStatus> = shizukuBridge.status
+    val virtualDisplayStatus: StateFlow<VirtualDisplayStatus> = virtualDisplayController.status
+    val wakeWordState: StateFlow<WakeWordState> = wakeWordEngine.state
     val wakeLockStatus: StateFlow<WakeLockStatus> = wakeLockManager.status
+
+    private val _memoryCount = MutableStateFlow(memoryStore.memoryCount())
+    val memoryCount: StateFlow<Int> = _memoryCount.asStateFlow()
+
+    private val _tripleCount = MutableStateFlow(memoryStore.tripleCount())
+    val tripleCount: StateFlow<Int> = _tripleCount.asStateFlow()
+
+    private val _skillEdgeCount = MutableStateFlow(skillGraphEngine.edgeCount())
+    val skillEdgeCount: StateFlow<Int> = _skillEdgeCount.asStateFlow()
+
+    private val _exploreStatus = MutableStateFlow("")
+    val exploreStatus: StateFlow<String> = _exploreStatus.asStateFlow()
 
     private val _riskRecords = MutableStateFlow(riskAndPacingStore.loadRisks())
     val riskRecords: StateFlow<List<AppRiskRecord>> = _riskRecords.asStateFlow()
@@ -299,10 +347,55 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         FeriAgentService.onKillRequested = null
         FeriRoutineWorker.onBackgroundRoutineFired = null
         wakeLockManager.releaseTaskLease()
+        wakeWordEngine.stop("CLEARED")
+        virtualDisplayController.release()
         shizukuBridge.detachListeners()
         FeriAgentService.stop(getApplication())
         voiceEngine.release()
         super.onCleared()
+    }
+
+    fun refreshV1Telemetry() {
+        _memoryCount.value = memoryStore.memoryCount()
+        _tripleCount.value = memoryStore.tripleCount()
+        _skillEdgeCount.value = skillGraphEngine.edgeCount()
+    }
+
+    fun setCompressedDslEnabled(enabled: Boolean) {
+        settingsStore.setCompressedDslEnabled(enabled)
+    }
+
+    fun setVirtualDisplayEnabled(enabled: Boolean) {
+        settingsStore.setVirtualDisplayEnabled(enabled)
+        if (enabled) {
+            virtualDisplayController.createOrReuse()
+        } else {
+            virtualDisplayController.release()
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        settingsStore.setWakeWordEnabled(enabled)
+        if (enabled) {
+            wakeWordEngine.start("Feri")
+        } else {
+            wakeWordEngine.stop("OFF")
+        }
+    }
+
+    fun exploreTargetApp(packageName: String = _openAppInput.value) {
+        viewModelScope.launch {
+            _exploreStatus.value = "Exploring $packageName..."
+            val report = skillGraphEngine.exploreApp(packageName, controller, maxActions = 18)
+            _skills.value = skillStore.loadSkills()
+            refreshV1Telemetry()
+            _exploreStatus.value = "${report.screensVisited} screens • ${report.edgesDiscovered} edges (${report.stoppedReason})"
+        }
+    }
+
+    fun clearMemory() {
+        memoryStore.clearAll()
+        refreshV1Telemetry()
     }
 
     fun refreshServiceStatus() {
@@ -312,6 +405,7 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         _canDrawOverlay.value = FeriAgentService.canDrawOverlay(ctx)
         wakeLockManager.refreshBatteryStatus()
         refreshRiskAndPacing()
+        refreshV1Telemetry()
         shizukuBridge.refresh(settingsStore.state.value.shizukuEnabled)
     }
 

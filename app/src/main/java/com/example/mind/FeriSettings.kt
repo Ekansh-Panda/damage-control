@@ -23,6 +23,9 @@ data class FeriSettingsSnapshot(
     val autoSendOnRelease: Boolean = true,
     val bubbleEnabled: Boolean = true,
     val shizukuEnabled: Boolean = false,
+    val compressedDslEnabled: Boolean = true,
+    val virtualDisplayEnabled: Boolean = false,
+    val wakeWordEnabled: Boolean = false,
     val ttsPitch: Float = 1.0f,
     val ttsRate: Float = 1.05f,
 )
@@ -74,6 +77,9 @@ class FeriSettingsStore(context: Context) {
             autoSendOnRelease = settingsPrefs.getBoolean(KEY_AUTO_SEND_VOICE, true),
             bubbleEnabled = settingsPrefs.getBoolean(KEY_BUBBLE_ENABLED, true),
             shizukuEnabled = settingsPrefs.getBoolean(KEY_SHIZUKU_ENABLED, false),
+            compressedDslEnabled = settingsPrefs.getBoolean(KEY_COMPRESSED_DSL, true),
+            virtualDisplayEnabled = settingsPrefs.getBoolean(KEY_VIRTUAL_DISPLAY, false),
+            wakeWordEnabled = settingsPrefs.getBoolean(KEY_WAKE_WORD, false),
             ttsPitch = settingsPrefs.getFloat(KEY_TTS_PITCH, 1.0f).coerceIn(0.6f, 1.5f),
             ttsRate = settingsPrefs.getFloat(KEY_TTS_RATE, 1.05f).coerceIn(0.5f, 1.8f),
         )
@@ -174,6 +180,21 @@ class FeriSettingsStore(context: Context) {
         _state.value = loadSnapshot()
     }
 
+    fun setCompressedDslEnabled(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean(KEY_COMPRESSED_DSL, enabled).apply()
+        _state.value = loadSnapshot()
+    }
+
+    fun setVirtualDisplayEnabled(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean(KEY_VIRTUAL_DISPLAY, enabled).apply()
+        _state.value = loadSnapshot()
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        settingsPrefs.edit().putBoolean(KEY_WAKE_WORD, enabled).apply()
+        _state.value = loadSnapshot()
+    }
+
     fun setTtsPitch(pitch: Float) {
         settingsPrefs.edit().putFloat(KEY_TTS_PITCH, pitch.coerceIn(0.6f, 1.5f)).apply()
         _state.value = loadSnapshot()
@@ -201,6 +222,9 @@ class FeriSettingsStore(context: Context) {
         private const val KEY_AUTO_SEND_VOICE = "auto_send_voice"
         private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
         private const val KEY_SHIZUKU_ENABLED = "shizuku_enabled"
+        private const val KEY_COMPRESSED_DSL = "compressed_dsl_enabled"
+        private const val KEY_VIRTUAL_DISPLAY = "virtual_display_enabled"
+        private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_TTS_PITCH = "tts_pitch"
         private const val KEY_TTS_RATE = "tts_rate"
     }

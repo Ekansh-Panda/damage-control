@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, fix/ci-api-shizuku-60fps ]
   workflow_dispatch:
 
 permissions:
@@ -23,11 +23,15 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null || true
+      - name: Configure preinstalled Android SDK & accept licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -n 1)"
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Generate CI debug keystore
         run: |
@@ -73,8 +77,8 @@ jobs:
             ### Quick Install
             1. Download **FeriHands-debug.apk** below on your Android phone (Android 8.0+).
             2. Allow unknown sources and install. On Android 13+, go to **App info → ⋮ → Allow restricted settings**.
-            3. Open **FeriHands → SYSTEM → BRIDGE** to enable Accessibility, Overlay, Battery Exemption, and Shizuku.
-            4. Open **SYSTEM → MIND** to add your API key (Gemini / OpenAI / Anthropic / OpenRouter / DeepSeek / Ollama), tap **SAVE KEY** and **TEST**.
+            3. Open **FeriHands → SYSTEM → BRIDGE** to enable Accessibility, Overlay, Battery Exemption, Wake Word mic, and Shizuku / Virtual Display.
+            4. Open **FeriHands → SYSTEM → MIND** to add your API key (Gemini / OpenAI / Anthropic / OpenRouter / DeepSeek / Ollama), tap **SAVE KEY** and **TEST**.
           files: FeriHands-debug.apk
           prerelease: false
           make_latest: true
