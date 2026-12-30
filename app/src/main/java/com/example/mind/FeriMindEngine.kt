@@ -179,8 +179,10 @@ class FeriMindEngine(
                 onSuccess = { raw -> MindJsonParser.parsePlan(raw).getOrElse { fallbackPlan(cleanGoal) } },
                 onFailure = { err ->
                     val safe = settingsStore.redactSecret(err.message ?: "plan_error")
-                    if (safe == "missing_api_key") {
-                        failTask(cleanGoal, emptyList(), 0, "Add a Gemini API key in SYSTEM or enable Scripted Demo.")
+                    if (safe.contains("missing_api_key", ignoreCase = true) ||
+                        safe.startsWith("Missing API key", ignoreCase = true)
+                    ) {
+                        failTask(cleanGoal, emptyList(), 0, "Add the selected provider's API key in SYSTEM or explicitly enable Scripted Demo.")
                         return@launch
                     }
                     fallbackPlan(cleanGoal)
@@ -923,7 +925,7 @@ class FeriMindEngine(
 
     private fun chooseModel(): MindModel {
         val settings = settingsStore.state.value
-        return if (settings.useDemoModel || !settings.hasApiKey) {
+        return if (settings.useDemoModel) {
             demoModelProvider()
         } else {
             liveModelProvider()

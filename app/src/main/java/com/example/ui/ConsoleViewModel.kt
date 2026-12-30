@@ -1,6 +1,10 @@
 package com.example.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.accessibility.FeriAccessibilityService
@@ -70,7 +74,8 @@ enum class ConsoleTab {
 
 data class ConsoleUiState(
     val serviceConnected: Boolean = false,
-    val demoMode: Boolean = true,
+    val accessibilityEnabledInSettings: Boolean = false,
+    val demoMode: Boolean = false,
     val isKilled: Boolean = false,
     val snapshot: ScreenSnapshot = ScreenSnapshot.empty(),
     val logs: List<ActionLogEntry> = emptyList(),
@@ -102,7 +107,7 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
 
     val controller = HandsController(
         realDriver = realDriver,
-        initialDemoMode = true,
+        initialDemoMode = false,
     )
 
     val demoStateDriver = DemoStateDriver(viewModelScope)
@@ -165,6 +170,9 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
     private val _notificationListenerEnabled = MutableStateFlow(
         FeriNotificationListener.isEnabledInSettings(application.applicationContext),
     )
+    private val _notificationPermissionGranted = MutableStateFlow(
+        hasNotificationPermission(application.applicationContext),
+    )
     private val _canDrawOverlay = MutableStateFlow(
         FeriAgentService.canDrawOverlay(application.applicationContext),
     )
@@ -210,6 +218,7 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
     val demoCycleEnabled: StateFlow<Boolean> = demoStateDriver.enabled
     val notifications: StateFlow<List<CapturedNotification>> = FeriNotificationListener.notifications
     val notificationListenerEnabled: StateFlow<Boolean> = _notificationListenerEnabled.asStateFlow()
+    val notificationPermissionGranted: StateFlow<Boolean> = _notificationPermissionGranted.asStateFlow()
     val canDrawOverlay: StateFlow<Boolean> = _canDrawOverlay.asStateFlow()
     val shizukuStatus: StateFlow<ShizukuStatus> = shizukuBridge.status
     val virtualDisplayStatus: StateFlow<VirtualDisplayStatus> = virtualDisplayController.status
@@ -267,7 +276,8 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         val patterns = values[6] as List<String>
 
         ConsoleUiState(
-            serviceConnected = connected || enabledInSettings,
+            serviceConnected = connected,
+            accessibilityEnabledInSettings = enabledInSettings,
             demoMode = values[2] as Boolean,
             isKilled = values[3] as Boolean,
             snapshot = values[4] as ScreenSnapshot,
@@ -282,7 +292,8 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = ConsoleUiState(
-            serviceConnected = FeriAccessibilityService.isConnected.value || _serviceEnabledInSettings.value,
+            serviceConnected = FeriAccessibilityService.isConnected.value,
+            accessibilityEnabledInSettings = _serviceEnabledInSettings.value,
             demoMode = controller.demoMode.value,
             isKilled = controller.isKilled.value,
             snapshot = controller.snapshot.value,
@@ -402,12 +413,18 @@ class ConsoleViewModel(application: Application) : AndroidViewModel(application)
         val ctx = getApplication<Application>()
         _serviceEnabledInSettings.value = FeriAccessibilityService.isEnabledInSettings(ctx)
         _notificationListenerEnabled.value = FeriNotificationListener.isEnabledInSettings(ctx)
+        _notificationPermissionGranted.value = hasNotificationPermission(ctx)
         _canDrawOverlay.value = FeriAgentService.canDrawOverlay(ctx)
         wakeLockManager.refreshBatteryStatus()
         refreshRiskAndPacing()
         refreshV1Telemetry()
         shizukuBridge.refresh(settingsStore.state.value.shizukuEnabled)
     }
+
+    private fun hasNotificationPermission(context: android.content.Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun refreshRiskAndPacing() {
         _riskRecords.value = riskAndPacingStore.loadRisks()

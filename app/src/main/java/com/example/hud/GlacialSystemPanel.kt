@@ -145,6 +145,8 @@ fun GlacialSystemPanel(
     onOpenOverlaySettings: () -> Unit,
     onOpenDeveloperSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    notificationPermissionGranted: Boolean,
+    onManageNotificationPermission: () -> Unit,
     onNewPatternInputChange: (String) -> Unit,
     onAddPattern: () -> Unit,
     onRemovePattern: (String) -> Unit,
@@ -298,6 +300,8 @@ fun GlacialSystemPanel(
                     onOpenOverlaySettings = onOpenOverlaySettings,
                     onOpenDeveloperSettings = onOpenDeveloperSettings,
                     onOpenBatterySettings = onOpenBatterySettings,
+                    notificationPermissionGranted = notificationPermissionGranted,
+                    onManageNotificationPermission = onManageNotificationPermission,
                     onNewPatternInputChange = onNewPatternInputChange,
                     onAddPattern = onAddPattern,
                     onRemovePattern = onRemovePattern,
@@ -580,8 +584,8 @@ private fun HandsSettingsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassToggleRow(
-            title = "In-Memory Demo Device",
-            subtitle = if (uiState.serviceConnected) "Real Accessibility connected" else "Active fallback for emulator",
+            title = "Use In-Memory Demo Device",
+            subtitle = if (uiState.demoMode) "Simulated screen and actions; no device changes" else if (uiState.serviceConnected) "Live device control via Accessibility" else if (uiState.accessibilityEnabledInSettings) "Enabled in Settings; waiting for service connection" else "Enable the Accessibility service to control this device",
             checked = uiState.demoMode,
             onCheckedChange = onDemoModeChange,
             accent = accent,
@@ -803,6 +807,8 @@ private fun BridgeSettingsSection(
     onOpenOverlaySettings: () -> Unit,
     onOpenDeveloperSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    notificationPermissionGranted: Boolean,
+    onManageNotificationPermission: () -> Unit,
     onNewPatternInputChange: (String) -> Unit,
     onAddPattern: () -> Unit,
     onRemovePattern: (String) -> Unit,
@@ -814,8 +820,27 @@ private fun BridgeSettingsSection(
     onExploreApp: () -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        StatusActionRow("Accessibility Service", if (uiState.serviceConnected) "CONNECTED" else "OFF", uiState.serviceConnected, "OPEN", onOpenAccessibilitySettings, accent)
+        StatusActionRow(
+            "Accessibility Service",
+            when {
+                uiState.serviceConnected -> "CONNECTED"
+                uiState.accessibilityEnabledInSettings -> "ENABLED, DISCONNECTED"
+                else -> "OFF"
+            },
+            uiState.serviceConnected,
+            "OPEN",
+            onOpenAccessibilitySettings,
+            accent,
+        )
         StatusActionRow("Notification Listener", if (notificationListenerEnabled) "ACTIVE" else "OFF", notificationListenerEnabled, "OPEN", onOpenNotificationListenerSettings, accent)
+        StatusActionRow(
+            "Foreground Task Notifications",
+            if (notificationPermissionGranted) "GRANTED" else "NEED PERM",
+            notificationPermissionGranted,
+            if (notificationPermissionGranted) "MANAGE" else "ALLOW",
+            onManageNotificationPermission,
+            accent,
+        )
         StatusActionRow("Floating Overlay Bubble", if (canDrawOverlay) "GRANTED" else "NEED PERM", canDrawOverlay, "ALLOW", onOpenOverlaySettings, accent)
         StatusActionRow(
             "Doze Battery Exemption",
@@ -882,7 +907,7 @@ private fun BridgeSettingsSection(
                 )
                 GlassToggleRow(
                     title = "Enable Shizuku Bridge Mode",
-                    subtitle = if (shizukuStatus.installed) "Shizuku package detected (v${shizukuStatus.version})" else "Simulated in emulator when enabled",
+                    subtitle = if (shizukuStatus.installed) "Shizuku package detected (v${shizukuStatus.version})" else "Not installed; shell commands remain unavailable",
                     checked = settings.shizukuEnabled,
                     onCheckedChange = onShizukuEnabledChange,
                     accent = accent,
@@ -890,7 +915,8 @@ private fun BridgeSettingsSection(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LiquidGlassButton(
                         label = when {
-                            shizukuStatus.binderAlive && shizukuStatus.permissionGranted -> "CONNECTED"
+                            shizukuStatus.running -> "CONNECTED"
+                            shizukuStatus.binderAlive && shizukuStatus.permissionGranted -> "ENABLE BRIDGE"
                             shizukuStatus.binderAlive -> "GRANT PERM"
                             shizukuStatus.installed -> "OPEN SHIZUKU"
                             else -> "GET SHIZUKU"

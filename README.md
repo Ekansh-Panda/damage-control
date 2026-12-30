@@ -8,16 +8,18 @@ Native Android accessibility & Shizuku automation agent with a 60fps Liquid Glas
 2. Under **Assets**, download **`FeriHands-debug.apk`** and install it. Do not download GitHub's **Source code (zip)**; that is not the app.
    - If Play Protect prompts, tap **More details → Install anyway**.
    - On Android 13+, open **Settings → Apps → FeriHands → ⋮ → Allow restricted settings** so Accessibility can be enabled.
-3. Open **FeriHands → SYSTEM → BRIDGE** and grant permissions:
+3. Open **FeriHands → SYSTEM → BRIDGE** and enable the services you need. Android requires you to approve restricted access in system settings; the app cannot grant these permissions silently:
    - **Accessibility Service** (required for eyes & hands)
-   - **Notifications** (Android 13+, for foreground kill controls)
    - **Display over other apps** (optional floating bubble)
    - **Battery Optimization Exemption** (prevents background kills)
-   - **Shizuku** (optional high-privilege shell bridge via Wireless Debugging; strict argv allowlist, never runs `sh -c`)
+   - **Shizuku** (optional shell bridge: install and start Shizuku using Wireless Debugging, grant FeriHands access in Shizuku, then enable the bridge; strict command allowlist, never runs `sh -c`)
+   - **Notifications** (Android 13+, for the ongoing foreground-task controls)
 4. Open **FeriHands → SYSTEM → MIND**:
    - Choose a provider preset (Gemini, OpenAI, Anthropic, DeepSeek, OpenRouter, Zhipu, Bailian, SiliconFlow, Moonshot, Local/Ollama, or Custom).
-   - Paste your API key and tap **SAVE KEY** (automatically encrypted with Android Keystore AES-256-GCM and switches out of Demo Brain mode).
+   - Paste your API key and tap **SAVE KEY** (automatically encrypted with Android Keystore AES-256-GCM).
    - Tap **TEST** to verify live connectivity and latency.
+
+Live Accessibility, AI, and voice are the default. Demo device, scripted brain, and demo voice are opt-in; a missing service, API key, microphone permission, or Shizuku connection is reported as unavailable rather than simulated as success. Shizuku and special Android settings permissions must be granted by the device owner and may be restricted by Android version or OEM.
 
 ## Build Locally
 
