@@ -128,7 +128,7 @@ class V1ArchitectureSelfChecksTest {
             "claude-3-7-sonnet-latest", "sys", "usr", imageBase64 = "AAAA",
         )
         assertTrue(gemini.contains("\"inlineData\""))
-        assertTrue(openai.contains("data:image/webp;base64,AAAA"))
+        assertTrue(openai.replace("\\/", "/").contains("data:image/webp;base64,AAAA"))
         assertTrue(anthropic.contains("\"cache_control\""))
         assertTrue(anthropic.contains("\"type\":\"base64\""))
     }

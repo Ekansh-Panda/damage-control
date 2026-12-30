@@ -232,7 +232,7 @@ object MindJsonParser {
     }
 
     fun assertTextOnlyPayload(payload: String): Boolean {
-        val lower = payload.lowercase()
+        val lower = payload.replace("\\/", "/").lowercase()
         val forbiddenKeys = listOf(
             "\"inline_data\"",
             "\"inlinedata\"",
